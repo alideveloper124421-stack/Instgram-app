@@ -1,0 +1,6 @@
+{
+  "name": "DM Studio",
+  "description": "Instagram DM Chat Video Generator for creating YouTube Shorts and Reels overlays with custom scripts, media slots, pop SFX, and 1080x1920 60fps export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

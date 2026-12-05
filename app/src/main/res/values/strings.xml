@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">DM Studio</string>
+    <string name="subtitle_studio">Reels &amp; Shorts Overlay Generator</string>
+    <string name="tab_editor">Script &amp; Media</string>
+    <string name="tab_preview">9:16 Preview &amp; Export</string>
+    <string name="btn_load_sample">Load Sample Script</string>
+    <string name="btn_export_video">Export 60fps Video</string>
+    <string name="btn_share_video">Share</string>
+    <string name="label_script_input">DM Script</string>
+    <string name="label_media_uploader">Media &amp; Avatar</string>
+    <string name="label_timing_controls">Timing &amp; Style</string>
+    <string name="label_person2_avatar">Person 2 Avatar</string>
+    <string name="label_message_delay">Message Delay</string>
+    <string name="label_typing_indicator">Typing Indicator (Person 2)</string>
+    <string name="label_pop_sound">Pop Sound Effect</string>
+    <string name="label_background_mode">Background Mode</string>
+</resources>

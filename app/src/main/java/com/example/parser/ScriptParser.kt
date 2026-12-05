@@ -1,0 +1,162 @@
+package com.example.parser
+
+import com.example.model.ChatMessage
+import com.example.model.ParseResult
+import com.example.model.ParseWarning
+import com.example.model.Sender
+import com.example.model.TimelineEvent
+import com.example.model.TimelinePlan
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+object ScriptParser {
+
+    val SAMPLE_SCRIPT = """
+        Dilog/person1/line1/(Yo bro did you see this sky parkour map?)
+        Dilog/person2/line1/(Wait no, send it rn)
+        Dilog/person1/line2/[img1]/(Look at this insane jump)
+        Dilog/person2/line2/(Ain't no way that's real 💀)
+        Dilog/person1/line3/[img1]
+        Dilog/person2/line3/(Hop on in 5 mins, we running this)
+    """.trimIndent()
+
+    private val headerRegex = Regex(
+        pattern = """^(?:dilog|dialog)\s*/\s*(person1|person2)\s*/\s*([^/]+?)\s*/\s*(.+)$""",
+        options = setOf(RegexOption.IGNORE_CASE)
+    )
+
+    private val imageTagRegex = Regex("""\[(img\d+)]""", RegexOption.IGNORE_CASE)
+    private val textGroupRegex = Regex("""\((.*)\)""", RegexOption.DOT_MATCHES_ALL)
+
+    fun parse(script: String): ParseResult {
+        val messages = mutableListOf<ChatMessage>()
+        val warnings = mutableListOf<ParseWarning>()
+        val referencedImages = linkedSetOf<String>()
+
+        val lines = script.lines()
+        var msgId = 0
+
+        lines.forEachIndexed { idx, rawLine ->
+            val trimmed = rawLine.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("//")) {
+                return@forEachIndexed
+            }
+
+            val match = headerRegex.matchEntire(trimmed)
+            if (match == null) {
+                warnings.add(
+                    ParseWarning(
+                        lineNumber = idx + 1,
+                        rawLine = trimmed,
+                        reason = "Expected format: Dilog/person1/line1/(Message) or [img1]"
+                    )
+                )
+                return@forEachIndexed
+            }
+
+            val senderToken = match.groupValues[1].lowercase()
+            val sender = if (senderToken == "person1") Sender.PERSON1 else Sender.PERSON2
+            val lineLabel = match.groupValues[2].trim()
+            val payload = match.groupValues[3].trim()
+
+            // Extract optional [imgN]
+            val imageMatch = imageTagRegex.find(payload)
+            val imageKey = imageMatch?.groupValues?.get(1)?.lowercase()
+            if (imageKey != null) {
+                referencedImages.add(imageKey)
+            }
+
+            // Extract optional (text) from payload after removing [imgN] segments if outside parens
+            val payloadWithoutImg = if (imageMatch != null) {
+                // Only strip [imgN] tokens that sit outside parentheses or strip first [imgN]/
+                payload.replaceFirst(imageMatch.value, "").trim().removePrefix("/").trim()
+            } else {
+                payload
+            }
+
+            val textMatch = textGroupRegex.find(payloadWithoutImg)
+            val extractedText = textMatch?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+            if (extractedText == null && imageKey == null) {
+                warnings.add(
+                    ParseWarning(
+                        lineNumber = idx + 1,
+                        rawLine = trimmed,
+                        reason = "Line needs (text), [imgN], or both."
+                    )
+                )
+                return@forEachIndexed
+            }
+
+            messages.add(
+                ChatMessage(
+                    id = msgId++,
+                    lineLabel = lineLabel,
+                    sender = sender,
+                    text = extractedText,
+                    imageKey = imageKey
+                )
+            )
+        }
+
+        return ParseResult(
+            messages = messages,
+            warnings = warnings,
+            referencedImages = referencedImages
+        )
+    }
+
+    fun buildTimeline(
+        messages: List<ChatMessage>,
+        messageDelaySec: Float,
+        showTypingIndicator: Boolean
+    ): TimelinePlan {
+        if (messages.isEmpty()) {
+            return TimelinePlan(events = emptyList(), totalDurationMs = 0L)
+        }
+
+        val stepMs = (messageDelaySec * 1000f).roundToLong().coerceIn(350L, 5000L)
+        val initialLeadMs = 320L
+        val endHoldMs = 1500L
+        val events = mutableListOf<TimelineEvent>()
+
+        var cursorMs = initialLeadMs
+        messages.forEachIndexed { index, message ->
+            val typingDurationMs = if (showTypingIndicator && message.sender == Sender.PERSON2) {
+                min(720L, (stepMs * 0.58f).roundToLong()).coerceAtLeast(320L)
+            } else {
+                0L
+            }
+
+            val typingStartMs = if (typingDurationMs > 0L) {
+                if (index == 0) {
+                    cursorMs
+                } else {
+                    (cursorMs - typingDurationMs).coerceAtLeast(events.last().appearMs + 160L)
+                }
+            } else {
+                null
+            }
+
+            val appearMs = if (index == 0 && typingStartMs != null) {
+                typingStartMs + typingDurationMs
+            } else {
+                cursorMs
+            }
+
+            events.add(
+                TimelineEvent(
+                    messageIndex = index,
+                    message = message,
+                    typingStartMs = typingStartMs,
+                    appearMs = appearMs
+                )
+            )
+
+            cursorMs = appearMs + stepMs
+        }
+
+        val totalDurationMs = events.last().appearMs + endHoldMs
+        return TimelinePlan(events = events, totalDurationMs = totalDurationMs)
+    }
+}

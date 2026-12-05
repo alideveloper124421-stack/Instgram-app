@@ -1,0 +1,15 @@
+{
+  "appId": "com.chatvid.generator",
+  "appName": "ChatVid Studio",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#090B10"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 0
+    }
+  }
+}
