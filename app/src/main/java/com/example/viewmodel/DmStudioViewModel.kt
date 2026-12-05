@@ -8,21 +8,27 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.audio.AutoSfxPlanner
 import com.example.audio.PopSoundSynthesizer
 import com.example.audio.VoiceAudioProcessor
 import com.example.export.DmVideoExporter
 import com.example.model.BackgroundMode
+import com.example.model.BackgroundVideoInfo
 import com.example.model.ExportState
 import com.example.model.GameplayCutMode
 import com.example.model.LineAlignment
+import com.example.model.LineSfxAssignment
 import com.example.model.ParseResult
 import com.example.model.Sender
+import com.example.model.SfxAsset
 import com.example.model.TimelinePlan
 import com.example.parser.ScriptParser
+import com.example.video.BackgroundVideoProcessor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,6 +42,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
@@ -51,11 +58,26 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     private val appContext: Context = application.applicationContext
     private val popSynthesizer = PopSoundSynthesizer()
     private val voiceProcessor = VoiceAudioProcessor(appContext)
+    private val bgVideoProcessor = BackgroundVideoProcessor(appContext)
     private val videoExporter = DmVideoExporter(appContext)
 
     private val _activeStep = MutableStateFlow(1)
     val activeStep: StateFlow<Int> = _activeStep.asStateFlow()
 
+    // Step 1: Main Background Video & Layer Mode
+    private val _backgroundMode = MutableStateFlow(BackgroundMode.GAMEPLAY_CUTS)
+    val backgroundMode: StateFlow<BackgroundMode> = _backgroundMode.asStateFlow()
+
+    private val _gameplayCutMode = MutableStateFlow(GameplayCutMode.SPEAKER_TURN)
+    val gameplayCutMode: StateFlow<GameplayCutMode> = _gameplayCutMode.asStateFlow()
+
+    private val _backgroundVideoInfo = MutableStateFlow(BackgroundVideoInfo())
+    val backgroundVideoInfo: StateFlow<BackgroundVideoInfo> = _backgroundVideoInfo.asStateFlow()
+
+    private val _isLoadingBgVideo = MutableStateFlow(false)
+    val isLoadingBgVideo: StateFlow<Boolean> = _isLoadingBgVideo.asStateFlow()
+
+    // Step 2: Dialogue Script, Images & Timing
     private val _scriptText = MutableStateFlow(ScriptParser.SAMPLE_SCRIPT)
     val scriptText: StateFlow<String> = _scriptText.asStateFlow()
 
@@ -68,12 +90,6 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     private val _popSoundEnabled = MutableStateFlow(true)
     val popSoundEnabled: StateFlow<Boolean> = _popSoundEnabled.asStateFlow()
 
-    private val _backgroundMode = MutableStateFlow(BackgroundMode.PURE_BLACK)
-    val backgroundMode: StateFlow<BackgroundMode> = _backgroundMode.asStateFlow()
-
-    private val _gameplayCutMode = MutableStateFlow(GameplayCutMode.SPEAKER_TURN)
-    val gameplayCutMode: StateFlow<GameplayCutMode> = _gameplayCutMode.asStateFlow()
-
     private val _showSafeZoneGuide = MutableStateFlow(true)
     val showSafeZoneGuide: StateFlow<Boolean> = _showSafeZoneGuide.asStateFlow()
 
@@ -83,7 +99,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     private val _imageSlots = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val imageSlots: StateFlow<Map<String, Bitmap>> = _imageSlots.asStateFlow()
 
-    // Step 3 Voice & Alignment State
+    // Step 3: Character Voices + Sound Effects & Auto-Placement
     private val _silenceGapMs = MutableStateFlow(240)
     val silenceGapMs: StateFlow<Int> = _silenceGapMs.asStateFlow()
 
@@ -96,9 +112,22 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     private val _lineAlignments = MutableStateFlow<Map<Int, LineAlignment>>(emptyMap())
     val lineAlignments: StateFlow<Map<Int, LineAlignment>> = _lineAlignments.asStateFlow()
 
-    private val _voiceStatusMessage = MutableStateFlow("Upload ElevenLabs audio or generate demo voices to align timing.")
+    private val _voiceStatusMessage = MutableStateFlow("Upload ElevenLabs audio or generate demo voices.")
     val voiceStatusMessage: StateFlow<String> = _voiceStatusMessage.asStateFlow()
 
+    private val _sfxAssets = MutableStateFlow<List<SfxAsset>>(emptyList())
+    val sfxAssets: StateFlow<List<SfxAsset>> = _sfxAssets.asStateFlow()
+
+    private val _sfxAssignments = MutableStateFlow<Map<Int, LineSfxAssignment>>(emptyMap())
+    val sfxAssignments: StateFlow<Map<Int, LineSfxAssignment>> = _sfxAssignments.asStateFlow()
+
+    private val _sfxVolume = MutableStateFlow(0.85f)
+    val sfxVolume: StateFlow<Float> = _sfxVolume.asStateFlow()
+
+    private val _sfxStatusMessage = MutableStateFlow("Upload SFX clips or load Demo SFX Pack for smart cue placement.")
+    val sfxStatusMessage: StateFlow<String> = _sfxStatusMessage.asStateFlow()
+
+    // Step 4: Playback & Export
     private val _currentTimeMs = MutableStateFlow(0L)
     val currentTimeMs: StateFlow<Long> = _currentTimeMs.asStateFlow()
 
@@ -116,13 +145,21 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
         parseResult,
         _messageDelaySec,
         _typingIndicatorEnabled,
-        _lineAlignments
-    ) { parsed, delaySec, typingEnabled, alignments ->
-        ScriptParser.buildTimeline(parsed.messages, delaySec, typingEnabled, alignments)
+        _lineAlignments,
+        combine(_sfxAssignments, _sfxAssets) { a, b -> a to b }
+    ) { parsed, delaySec, typingEnabled, alignments, (sfxAssigns, sfxList) ->
+        ScriptParser.buildTimeline(
+            messages = parsed.messages,
+            messageDelaySec = delaySec,
+            showTypingIndicator = typingEnabled,
+            alignments = alignments,
+            sfxAssignments = sfxAssigns,
+            sfxAssets = sfxList
+        )
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
-        ScriptParser.buildTimeline(parseResult.value.messages, 1.2f, true, emptyMap())
+        ScriptParser.buildTimeline(parseResult.value.messages, 1.2f, true)
     )
 
     private var playbackJob: Job? = null
@@ -147,9 +184,50 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
         _activeStep.value = step.coerceIn(1, 4)
     }
 
+    // ============================================================
+    // STEP 1: MAIN BACKGROUND VIDEO
+    // ============================================================
+
+    fun setBackgroundMode(mode: BackgroundMode) {
+        _backgroundMode.value = mode
+    }
+
+    fun setGameplayCutMode(mode: GameplayCutMode) {
+        _gameplayCutMode.value = mode
+    }
+
+    fun setBackgroundVideoFromUri(uri: Uri) {
+        _isLoadingBgVideo.value = true
+        _backgroundMode.value = BackgroundMode.GAMEPLAY_CUTS
+        viewModelScope.launch(Dispatchers.IO) {
+            val info = bgVideoProcessor.inspectAndExtractStrip(uri)
+            withContext(Dispatchers.Main) {
+                _isLoadingBgVideo.value = false
+                if (info != null) {
+                    _backgroundVideoInfo.value = info
+                }
+            }
+        }
+    }
+
+    fun clearBackgroundVideo() {
+        _backgroundVideoInfo.value = BackgroundVideoInfo()
+    }
+
+    fun getBackgroundPreviewFrame(timeMs: Long): Bitmap? {
+        val info = _backgroundVideoInfo.value
+        if (info.previewStrip.isEmpty()) return null
+        return bgVideoProcessor.getPreviewFrameAtTime(info, timeMs, timelinePlan.value, _gameplayCutMode.value)
+    }
+
+    // ============================================================
+    // STEP 2: DIALOGUE SCRIPT, IMAGES & TIMING
+    // ============================================================
+
     fun updateScriptText(newText: String) {
         _scriptText.value = newText
         autoAlignVoices(preserveNudges = true)
+        rerunAutoSfxPlacement(preserveManualEdits = true)
         val maxDur = timelinePlan.value.totalDurationMs
         if (_currentTimeMs.value > maxDur) _currentTimeMs.value = maxDur
     }
@@ -158,6 +236,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
         pause()
         _scriptText.value = ""
         _lineAlignments.value = emptyMap()
+        _sfxAssignments.value = emptyMap()
         _currentTimeMs.value = 0L
     }
 
@@ -173,25 +252,24 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             }
             withContext(Dispatchers.Main) {
                 autoAlignVoices(preserveNudges = false)
+                rerunAutoSfxPlacement(preserveManualEdits = false)
                 restartAndPlay()
             }
         }
     }
 
-    fun appendSampleLine(sender: Sender, includeImage: Boolean, includeText: Boolean) {
+    fun appendSampleLine(sender: Sender, includeImage: Boolean, includeText: Boolean, sfxTag: String? = null) {
         val count = parseResult.value.messages.size + 1
         val senderStr = if (sender == Sender.PERSON1) "person1" else "person2"
         val firstFreeImg = (1..9).firstOrNull { _imageSlots.value.containsKey("img$it") }?.let { "img$it" } ?: "img1"
         val line = buildString {
             append("Dilog/$senderStr/line$count/")
-            if (includeImage && includeText) {
-                append("[$firstFreeImg]/(Caption here)")
-            } else if (includeImage) {
-                append("[$firstFreeImg]")
-            } else {
-                append(if (sender == Sender.PERSON1) "(New message)" else "(Reply here)")
+            if (includeImage) append("[$firstFreeImg]/")
+            if (!sfxTag.isNullOrBlank()) append("[sfx:$sfxTag]/")
+            if (includeText) {
+                append(if (sender == Sender.PERSON1) "(Wait look at this!)" else "(No way that happened!)")
             }
-        }
+        }.trimEnd('/')
         val current = _scriptText.value.trimEnd()
         updateScriptText(if (current.isEmpty()) line else "$current\n$line")
     }
@@ -217,14 +295,6 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
 
     fun testPopSound() {
         popSynthesizer.playPop()
-    }
-
-    fun setBackgroundMode(mode: BackgroundMode) {
-        _backgroundMode.value = mode
-    }
-
-    fun setGameplayCutMode(mode: GameplayCutMode) {
-        _gameplayCutMode.value = mode
     }
 
     fun setShowSafeZoneGuide(show: Boolean) {
@@ -254,7 +324,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     }
 
     // ============================================================
-    // STEP 3: ELEVENLABS VOICE UPLOAD, EXTRACTION & ALIGNMENT
+    // STEP 3A: ELEVENLABS VOICE UPLOAD & ALIGNMENT
     // ============================================================
 
     fun setSilenceGapMs(ms: Int) {
@@ -462,7 +532,98 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     }
 
     // ============================================================
-    // PLAYBACK & SYNCED EXPORT
+    // STEP 3B: SOUND EFFECTS & AUTOMATIC CUE PLACEMENT
+    // ============================================================
+
+    fun uploadSfxFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _sfxStatusMessage.value = "Decoding sound effects..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val added = mutableListOf<SfxAsset>()
+            uris.forEach { uri ->
+                val pcm = voiceProcessor.decodeUriToMono44kPcm(uri) ?: return@forEach
+                val name = queryFileName(uri) ?: "sfx_${added.size + 1}.wav"
+                val category = AutoSfxPlanner.classifySfxAsset(name, pcm)
+                added.add(
+                    SfxAsset(
+                        id = UUID.randomUUID().toString(),
+                        name = name,
+                        category = category,
+                        pcm = pcm
+                    )
+                )
+            }
+            withContext(Dispatchers.Main) {
+                if (added.isEmpty()) {
+                    _sfxStatusMessage.value = "Could not decode selected SFX files."
+                } else {
+                    _sfxAssets.value = _sfxAssets.value + added
+                    rerunAutoSfxPlacement(preserveManualEdits = true)
+                }
+            }
+        }
+    }
+
+    fun loadDemoSfxPack() {
+        val pack = AutoSfxPlanner.generateBuiltInDemoSfxPack()
+        val existingIds = _sfxAssets.value.map { it.id }.toSet()
+        val merged = _sfxAssets.value + pack.filterNot { existingIds.contains(it.id) }
+        _sfxAssets.value = merged
+        rerunAutoSfxPlacement(preserveManualEdits = false)
+    }
+
+    fun removeSfxAsset(sfxId: String) {
+        _sfxAssets.value = _sfxAssets.value.filterNot { it.id == sfxId }
+        rerunAutoSfxPlacement(preserveManualEdits = true)
+    }
+
+    fun clearAllSfx() {
+        _sfxAssets.value = emptyList()
+        _sfxAssignments.value = emptyMap()
+        _sfxStatusMessage.value = "Cleared SFX library."
+    }
+
+    fun rerunAutoSfxPlacement(preserveManualEdits: Boolean = false) {
+        val msgs = parseResult.value.messages
+        val assets = _sfxAssets.value
+        val next = AutoSfxPlanner.autoAssignSfx(
+            messages = msgs,
+            sfxAssets = assets,
+            existingAssignments = _sfxAssignments.value,
+            preserveManualEdits = preserveManualEdits
+        )
+        _sfxAssignments.value = next
+        val placedCount = next.values.count { it.sfxId != null }
+        _sfxStatusMessage.value = if (assets.isEmpty()) {
+            "Upload SFX clips or load Demo SFX Pack for smart cue placement."
+        } else {
+            "Auto-placed SFX on $placedCount of ${msgs.size} lines (cooldown active)."
+        }
+    }
+
+    fun setLineSfx(messageId: Int, sfxId: String?) {
+        val asset = sfxId?.let { id -> _sfxAssets.value.firstOrNull { it.id == id } }
+        val updated = _sfxAssignments.value.toMutableMap()
+        updated[messageId] = LineSfxAssignment(
+            messageId = messageId,
+            sfxId = asset?.id,
+            reason = if (asset != null) "Manual: ${asset.name}" else "Removed by user",
+            isManual = true
+        )
+        _sfxAssignments.value = updated
+    }
+
+    fun previewSfxAsset(sfxId: String) {
+        val asset = _sfxAssets.value.firstOrNull { it.id == sfxId } ?: return
+        voiceProcessor.playSfx(asset.pcm, _sfxVolume.value)
+    }
+
+    fun setSfxVolume(vol: Float) {
+        _sfxVolume.value = vol.coerceIn(0f, 1.25f)
+    }
+
+    // ============================================================
+    // STEP 4: PLAYBACK & SYNCED EXPORT
     // ============================================================
 
     fun togglePlayPause() {
@@ -509,6 +670,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
                 timelinePlan.value.events.forEach { ev ->
                     if (ev.appearMs == 0L) {
                         if (_popSoundEnabled.value) popSynthesizer.playPop()
+                        ev.sfxPcm?.let { voiceProcessor.playSfx(it, _sfxVolume.value) }
                         ev.alignment?.pcm?.let { pcm ->
                             voiceProcessor.playClip(pcm, ev.alignment.sourceStartSec, ev.alignment.sourceEndSec)
                         }
@@ -533,6 +695,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
                 timelinePlan.value.events.forEach { ev ->
                     if (ev.appearMs > lastCheckedTime && ev.appearMs <= nextTime) {
                         if (_popSoundEnabled.value) popSynthesizer.playPop()
+                        ev.sfxPcm?.let { voiceProcessor.playSfx(it, _sfxVolume.value) }
                         ev.alignment?.pcm?.let { pcm ->
                             voiceProcessor.playClip(pcm, ev.alignment.sourceStartSec, ev.alignment.sourceEndSec)
                         }
@@ -571,6 +734,8 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
                 images = _imageSlots.value,
                 popSoundSynthesizer = popSynthesizer,
                 gameplayCutMode = _gameplayCutMode.value,
+                backgroundVideoUri = _backgroundVideoInfo.value.uri,
+                sfxVolume = _sfxVolume.value,
                 onProgress = { progress, status ->
                     _exportState.value = ExportState.Exporting(progress, status)
                 }
@@ -602,6 +767,16 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Share Synced DM Video"))
+    }
+
+    private fun queryFileName(uri: Uri): String? {
+        return try {
+            appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun decodeSampledResource(resId: Int, maxDim: Int): Bitmap? {

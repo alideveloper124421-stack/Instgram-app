@@ -27,6 +27,7 @@ import com.example.model.ExportState
 import com.example.model.GameplayCutMode
 import com.example.model.TimelinePlan
 import com.example.renderer.DmCanvasRenderer
+import com.example.video.BackgroundVideoProcessor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
@@ -51,6 +52,8 @@ class DmVideoExporter(private val context: Context) {
         images: Map<String, Bitmap>,
         popSoundSynthesizer: PopSoundSynthesizer,
         gameplayCutMode: GameplayCutMode = GameplayCutMode.SPEAKER_TURN,
+        backgroundVideoUri: Uri? = null,
+        sfxVolume: Float = 0.85f,
         onProgress: (Float, String) -> Unit
     ): ExportState = withContext(Dispatchers.Default) {
         if (plan.events.isEmpty() || plan.totalDurationMs <= 0L) {
@@ -70,6 +73,7 @@ class DmVideoExporter(private val context: Context) {
                     avatarBitmap = avatarBitmap,
                     images = images,
                     popSoundSynthesizer = popSoundSynthesizer,
+                    sfxVolume = sfxVolume,
                     onProgress = onProgress
                 )
                 val savedUri = saveFileToDownloads(
@@ -95,6 +99,8 @@ class DmVideoExporter(private val context: Context) {
                     images = images,
                     popSoundSynthesizer = popSoundSynthesizer,
                     gameplayCutMode = gameplayCutMode,
+                    backgroundVideoUri = backgroundVideoUri,
+                    sfxVolume = sfxVolume,
                     onProgress = onProgress
                 )
                 val savedUri = saveVideoToGallery(
@@ -123,6 +129,8 @@ class DmVideoExporter(private val context: Context) {
         images: Map<String, Bitmap>,
         popSoundSynthesizer: PopSoundSynthesizer,
         gameplayCutMode: GameplayCutMode,
+        backgroundVideoUri: Uri?,
+        sfxVolume: Float,
         onProgress: (Float, String) -> Unit
     ) {
         val fps = 60
@@ -148,6 +156,8 @@ class DmVideoExporter(private val context: Context) {
                     images = images,
                     popSoundSynthesizer = popSoundSynthesizer,
                     gameplayCutMode = gameplayCutMode,
+                    backgroundVideoUri = backgroundVideoUri,
+                    sfxVolume = sfxVolume,
                     renderer = renderer,
                     onProgress = onProgress
                 )
@@ -173,6 +183,8 @@ class DmVideoExporter(private val context: Context) {
         images: Map<String, Bitmap>,
         popSoundSynthesizer: PopSoundSynthesizer,
         gameplayCutMode: GameplayCutMode,
+        backgroundVideoUri: Uri?,
+        sfxVolume: Float,
         renderer: DmCanvasRenderer,
         onProgress: (Float, String) -> Unit
     ) {
@@ -209,6 +221,12 @@ class DmVideoExporter(private val context: Context) {
         val eglHelper = EglSurfaceRenderer(inputSurface, width, height)
         val frameBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val frameCanvas = Canvas(frameBitmap)
+        val videoProcessor = BackgroundVideoProcessor(context)
+        val bgSampler = if (backgroundMode == BackgroundMode.GAMEPLAY_CUTS && backgroundVideoUri != null) {
+            videoProcessor.openExportSampler(backgroundVideoUri, width, height)
+        } else {
+            null
+        }
 
         try {
             eglHelper.makeCurrent()
@@ -218,6 +236,12 @@ class DmVideoExporter(private val context: Context) {
 
             for (frameIdx in 0 until totalFrames) {
                 val timeMs = (frameIdx * 1000L) / fps
+                val bgFrame = if (bgSampler != null) {
+                    val srcMs = videoProcessor.computeSourceTimeMs(timeMs, plan, gameplayCutMode, bgSampler.durationMs)
+                    bgSampler.getFrameAtSourceMs(srcMs)
+                } else {
+                    null
+                }
                 renderer.renderFrame(
                     canvas = frameCanvas,
                     outputWidth = width,
@@ -228,7 +252,8 @@ class DmVideoExporter(private val context: Context) {
                     avatarBitmap = avatarBitmap,
                     images = images,
                     showSafeZoneGuide = false,
-                    gameplayCutMode = gameplayCutMode
+                    gameplayCutMode = gameplayCutMode,
+                    backgroundVideoFrame = bgFrame
                 )
 
                 val ptsNs = frameIdx * frameDurationNs
@@ -279,12 +304,13 @@ class DmVideoExporter(private val context: Context) {
             }
 
             // First feed & encode full AAC audio track so audioFormat becomes known before finishing muxer
-            onProgress(0.86f, "Mixing pop SFX audio track...")
+            onProgress(0.86f, "Mixing voices, auto-SFX & pop audio...")
             val mixedPcm = buildMixedPcm(
                 totalDurationMs = plan.totalDurationMs,
                 plan = plan,
                 popSoundEnabled = popSoundEnabled,
-                popSamples = popSoundSynthesizer.pcmSamples
+                popSamples = popSoundSynthesizer.pcmSamples,
+                sfxVolume = sfxVolume
             )
 
             val audioBufferInfo = MediaCodec.BufferInfo()
@@ -371,6 +397,7 @@ class DmVideoExporter(private val context: Context) {
 
             onProgress(1f, "Finalizing MP4...")
         } finally {
+            bgSampler?.release()
             frameBitmap.recycle()
             eglHelper.release()
             try {
@@ -482,13 +509,15 @@ class DmVideoExporter(private val context: Context) {
         totalDurationMs: Long,
         plan: TimelinePlan,
         popSoundEnabled: Boolean,
-        popSamples: ShortArray
+        popSamples: ShortArray,
+        sfxVolume: Float
     ): ShortArray {
         val sampleRate = PopSoundSynthesizer.SAMPLE_RATE
         val totalSamples = max(1, ((totalDurationMs * sampleRate) / 1000L).toInt())
         val accum = IntArray(totalSamples)
         val hasVoices = plan.events.any { it.alignment?.pcm != null }
-        val popWeight = if (hasVoices) 0.55f else 1.0f
+        val hasSfx = plan.events.any { it.sfxPcm != null }
+        val popWeight = if (hasVoices || hasSfx) 0.50f else 1.0f
 
         plan.events.forEach { event ->
             val startSample = ((event.appearMs * sampleRate) / 1000L).toInt()
@@ -498,6 +527,23 @@ class DmVideoExporter(private val context: Context) {
                     val targetIdx = startSample + i
                     if (targetIdx in accum.indices) {
                         accum[targetIdx] += (popSamples[i] * popWeight).toInt()
+                    }
+                }
+            }
+
+            val sfxPcm = event.sfxPcm
+            if (sfxPcm != null && sfxPcm.isNotEmpty() && sfxVolume > 0.01f) {
+                val maxSfxSamples = minOf(sfxPcm.size, sampleRate * 4)
+                val fadeOutSamples = minOf(440, maxSfxSamples / 8)
+                for (i in 0 until maxSfxSamples) {
+                    val targetIdx = startSample + i
+                    if (targetIdx in accum.indices) {
+                        val env = if (fadeOutSamples > 0 && i > maxSfxSamples - fadeOutSamples) {
+                            (maxSfxSamples - i).toFloat() / fadeOutSamples
+                        } else {
+                            1.0f
+                        }
+                        accum[targetIdx] += (sfxPcm[i] * sfxVolume * env).toInt()
                     }
                 }
             }
@@ -535,6 +581,7 @@ class DmVideoExporter(private val context: Context) {
         avatarBitmap: Bitmap?,
         images: Map<String, Bitmap>,
         popSoundSynthesizer: PopSoundSynthesizer,
+        sfxVolume: Float,
         onProgress: (Float, String) -> Unit
     ) {
         val fps = 60
@@ -571,15 +618,17 @@ class DmVideoExporter(private val context: Context) {
                     }
                 }
 
-                if (popSoundEnabled) {
-                    onProgress(0.96f, "Adding pop SFX WAV track...")
+                val hasAudio = popSoundEnabled || plan.events.any { it.alignment?.pcm != null || it.sfxPcm != null }
+                if (hasAudio) {
+                    onProgress(0.96f, "Adding mixed WAV audio track...")
                     val pcm = buildMixedPcm(
                         totalDurationMs = plan.totalDurationMs,
                         plan = plan,
-                        popSoundEnabled = true,
-                        popSamples = popSoundSynthesizer.pcmSamples
+                        popSoundEnabled = popSoundEnabled,
+                        popSamples = popSoundSynthesizer.pcmSamples,
+                        sfxVolume = sfxVolume
                     )
-                    zipOut.putNextEntry(ZipEntry("pop_sfx_audio.wav"))
+                    zipOut.putNextEntry(ZipEntry("chatvid_mixed_audio.wav"))
                     writeWav(pcm, PopSoundSynthesizer.SAMPLE_RATE, zipOut)
                     zipOut.closeEntry()
                 }

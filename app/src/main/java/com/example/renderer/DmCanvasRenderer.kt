@@ -270,7 +270,8 @@ class DmCanvasRenderer(context: Context) {
         avatarBitmap: Bitmap?,
         images: Map<String, Bitmap>,
         showSafeZoneGuide: Boolean = false,
-        gameplayCutMode: GameplayCutMode = GameplayCutMode.SPEAKER_TURN
+        gameplayCutMode: GameplayCutMode = GameplayCutMode.SPEAKER_TURN,
+        backgroundVideoFrame: Bitmap? = null
     ) {
         // Clear or fill background
         when (backgroundMode) {
@@ -286,7 +287,11 @@ class DmCanvasRenderer(context: Context) {
         canvas.scale(scaleX, scaleY)
 
         if (backgroundMode == BackgroundMode.GAMEPLAY_CUTS) {
-            drawGameplayCutsBackground(canvas, timeMs, plan, gameplayCutMode)
+            if (backgroundVideoFrame != null && !backgroundVideoFrame.isRecycled) {
+                drawCenterCroppedVideoFrame(canvas, backgroundVideoFrame)
+            } else {
+                drawGameplayCutsBackground(canvas, timeMs, plan, gameplayCutMode)
+            }
         }
 
         if (showSafeZoneGuide) {
@@ -678,6 +683,30 @@ class DmCanvasRenderer(context: Context) {
         }
     }
 
+    private fun drawCenterCroppedVideoFrame(canvas: Canvas, frame: Bitmap) {
+        val fw = frame.width.toFloat().coerceAtLeast(1f)
+        val fh = frame.height.toFloat().coerceAtLeast(1f)
+        val scale = max(REF_WIDTH / fw, REF_HEIGHT / fh)
+        val dw = fw * scale
+        val dh = fh * scale
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate((REF_WIDTH - dw) / 2f, (REF_HEIGHT - dh) / 2f)
+        }
+        imagePaint.alpha = 255
+        canvas.drawBitmap(frame, matrix, imagePaint)
+
+        val vigPaint = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, REF_HEIGHT,
+                intArrayOf(Color.argb(120, 0, 0, 0), Color.argb(65, 0, 0, 0), Color.argb(20, 0, 0, 0)),
+                floatArrayOf(0f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, REF_WIDTH, REF_HEIGHT, vigPaint)
+    }
+
     private fun drawGameplayCutsBackground(
         canvas: Canvas,
         timeMs: Long,
@@ -686,6 +715,8 @@ class DmCanvasRenderer(context: Context) {
     ) {
         val appeared = plan.events.filter { timeMs >= it.appearMs }
         val cutIndex = when {
+            cutMode == GameplayCutMode.CONTINUOUS_LOOP -> 0
+            cutMode == GameplayCutMode.TIMED_SEGMENTS -> (timeMs.coerceAtLeast(0L) / 3500L).toInt()
             appeared.isEmpty() -> 0
             cutMode == GameplayCutMode.EVERY_LINE -> appeared.size - 1
             cutMode == GameplayCutMode.EVERY_TWO_LINES -> (appeared.size - 1) / 2

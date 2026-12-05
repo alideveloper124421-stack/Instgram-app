@@ -1,5 +1,6 @@
 package com.example.model
 
+import android.graphics.Bitmap
 import android.net.Uri
 import java.io.File
 
@@ -13,6 +14,11 @@ enum class BackgroundMode(
     val subtitle: String,
     val hexLabel: String
 ) {
+    GAMEPLAY_CUTS(
+        title = "Main Video",
+        subtitle = "Parkour / loop / cuts",
+        hexLabel = "VIDEO"
+    ),
     PURE_BLACK(
         title = "Pure Black",
         subtitle = "Screen / Lighten overlay",
@@ -27,26 +33,57 @@ enum class BackgroundMode(
         title = "Transparent",
         subtitle = "Alpha RGBA export",
         hexLabel = "ALPHA"
-    ),
-    GAMEPLAY_CUTS(
-        title = "Gameplay Cuts",
-        subtitle = "Auto-cut parkour backdrop",
-        hexLabel = "CUTS"
     )
 }
 
 enum class GameplayCutMode(val label: String) {
     SPEAKER_TURN("Cut on speaker turn"),
     EVERY_TWO_LINES("Cut every 2 lines"),
-    EVERY_LINE("Cut on every line")
+    EVERY_LINE("Cut on every line"),
+    TIMED_SEGMENTS("Cut every 3.5s"),
+    CONTINUOUS_LOOP("Continuous loop")
 }
+
+enum class SfxCategory(val label: String) {
+    DRAMATIC_IMPACT("Dramatic Impact"),
+    SUSPENSE_RISER("Suspense / Reveal"),
+    COMICAL_SURPRISE("Comical / Reaction"),
+    GENERAL_ACCENT("Accent")
+}
+
+data class SfxAsset(
+    val id: String,
+    val name: String,
+    val category: SfxCategory,
+    val pcm: ShortArray
+) {
+    val durationSec: Float
+        get() = pcm.size.toFloat() / 44100f
+}
+
+data class LineSfxAssignment(
+    val messageId: Int,
+    val sfxId: String?,
+    val reason: String,
+    val isManual: Boolean = false
+)
+
+data class BackgroundVideoInfo(
+    val uri: Uri? = null,
+    val displayName: String = "Procedural Sky Parkour",
+    val durationMs: Long = 0L,
+    val width: Int = 1080,
+    val height: Int = 1920,
+    val previewStrip: List<Bitmap> = emptyList()
+)
 
 data class ChatMessage(
     val id: Int,
     val lineLabel: String,
     val sender: Sender,
     val text: String?,
-    val imageKey: String?
+    val imageKey: String?,
+    val forcedSfxTag: String? = null
 )
 
 data class ParseWarning(
@@ -80,7 +117,9 @@ data class TimelineEvent(
     val typingStartMs: Long?,
     val appearMs: Long,
     val endMs: Long,
-    val alignment: LineAlignment? = null
+    val alignment: LineAlignment? = null,
+    val sfxPcm: ShortArray? = null,
+    val sfxName: String? = null
 )
 
 data class TimelinePlan(

@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,8 +45,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -80,15 +77,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.model.BackgroundMode
-import com.example.model.GameplayCutMode
 import com.example.model.ParseResult
 import com.example.model.Sender
-import com.example.ui.theme.ChromaGreenBg
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.IgBlue
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.PureBlackBg
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioMint
 import com.example.ui.theme.StudioOutline
@@ -104,7 +97,6 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorPanel(
-    activeStep: Int,
     scriptText: String,
     parseResult: ParseResult,
     avatarBitmap: Bitmap?,
@@ -112,12 +104,10 @@ fun EditorPanel(
     messageDelaySec: Float,
     typingIndicatorEnabled: Boolean,
     popSoundEnabled: Boolean,
-    backgroundMode: BackgroundMode,
-    gameplayCutMode: GameplayCutMode,
     onScriptChange: (String) -> Unit,
     onLoadSample: () -> Unit,
     onClearScript: () -> Unit,
-    onAppendLine: (Sender, Boolean, Boolean) -> Unit,
+    onAppendLine: (Sender, Boolean, Boolean, String?) -> Unit,
     onAppendImageLine: (String) -> Unit,
     onPickAvatar: () -> Unit,
     onClearAvatar: () -> Unit,
@@ -127,9 +117,8 @@ fun EditorPanel(
     onTypingToggle: (Boolean) -> Unit,
     onPopSoundToggle: (Boolean) -> Unit,
     onTestPopSound: () -> Unit,
-    onBackgroundModeChange: (BackgroundMode) -> Unit,
-    onGameplayCutModeChange: (GameplayCutMode) -> Unit,
-    onNavigateStep: (Int) -> Unit,
+    onBackStep: () -> Unit,
+    onNextStep: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -140,10 +129,9 @@ fun EditorPanel(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        if (activeStep == 1) {
         // 1. Script Input Card
         StudioSectionCard(
-            title = stringResource(R.string.label_script_input),
+            title = "Step 2 — Dialogue Script & SFX Tags",
             trailing = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -188,7 +176,6 @@ fun EditorPanel(
                 }
             }
         ) {
-            // Syntax quick-insert helper row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -198,26 +185,32 @@ fun EditorPanel(
                 SyntaxChip(
                     label = "+ Person 1",
                     accentColor = IgBlue,
-                    onClick = { onAppendLine(Sender.PERSON1, false, true) },
+                    onClick = { onAppendLine(Sender.PERSON1, false, true, null) },
                     testTag = "chip_add_p1"
                 )
                 SyntaxChip(
                     label = "+ Person 2",
                     accentColor = Color(0xFF71717A),
-                    onClick = { onAppendLine(Sender.PERSON2, false, true) },
+                    onClick = { onAppendLine(Sender.PERSON2, false, true, null) },
                     testTag = "chip_add_p2"
                 )
                 SyntaxChip(
                     label = "+ Img + Text",
                     accentColor = ElectricCyan,
-                    onClick = { onAppendLine(Sender.PERSON1, true, true) },
+                    onClick = { onAppendLine(Sender.PERSON1, true, true, null) },
                     testTag = "chip_add_img_text"
                 )
                 SyntaxChip(
                     label = "+ Img Only",
                     accentColor = StudioMint,
-                    onClick = { onAppendLine(Sender.PERSON1, true, false) },
+                    onClick = { onAppendLine(Sender.PERSON1, true, false, null) },
                     testTag = "chip_add_img_only"
+                )
+                SyntaxChip(
+                    label = "+ [sfx:boom]",
+                    accentColor = StudioAmber,
+                    onClick = { onAppendLine(Sender.PERSON2, false, true, "boom") },
+                    testTag = "chip_add_sfx_tag"
                 )
             }
 
@@ -238,7 +231,7 @@ fun EditorPanel(
                 ),
                 placeholder = {
                     Text(
-                        text = "Dilog/person1/line1/(Hello bro)\nDilog/person2/line1/(What's up?)\nDilog/person1/line2/[img1]/(Look at this)",
+                        text = "Dilog/person1/line1/(Hello bro)\nDilog/person2/line1/[sfx:woah]/(What's up?)\nDilog/person1/line2/[img1]/(Look at this)",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
                         color = TextMuted
@@ -256,7 +249,6 @@ fun EditorPanel(
 
             Spacer(Modifier.height(8.dp))
 
-            // Live Syntax Status Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -275,7 +267,7 @@ fun EditorPanel(
                     )
                     val statusText = when {
                         parseResult.messages.isEmpty() && !hasWarnings -> "Empty script — load sample or add lines"
-                        hasWarnings -> "${parseResult.messages.size} lines parsed • ${parseResult.warnings.size} syntax warning"
+                        hasWarnings -> "${parseResult.messages.size} lines • ${parseResult.warnings.size} warning"
                         else -> "${parseResult.messages.size} bubbles ready"
                     }
                     Text(
@@ -286,7 +278,7 @@ fun EditorPanel(
                 }
 
                 Text(
-                    text = "Dilog/person1/line1/(text)",
+                    text = "Optional: [sfx:boom|woah|none]",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )
@@ -318,7 +310,6 @@ fun EditorPanel(
         StudioSectionCard(
             title = stringResource(R.string.label_media_uploader)
         ) {
-            // Person 2 Avatar Row
             Surface(
                 color = StudioSurfaceVariant,
                 shape = RoundedCornerShape(14.dp),
@@ -408,7 +399,6 @@ fun EditorPanel(
             )
             Spacer(Modifier.height(8.dp))
 
-            // Determine dynamic slot count: at least 3 slots, plus 1 extra empty slot beyond highest uploaded/referenced
             val highestUploaded = imageSlots.keys
                 .mapNotNull { it.removePrefix("img").toIntOrNull() }
                 .maxOrNull() ?: 0
@@ -441,29 +431,10 @@ fun EditorPanel(
             }
         }
 
-            Button(
-                onClick = { onNavigateStep(2) },
-                colors = ButtonDefaults.buttonColors(containerColor = IgBlue, contentColor = Color.White),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("step1_next_btn")
-            ) {
-                Text("Next: Style & Gameplay Cuts", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        } else {
-        // 3. Timing & Style Controls Card
+        // 3. Timing & Bubble SFX Controls
         StudioSectionCard(
-            title = stringResource(R.string.label_timing_controls)
+            title = "Timing & Bubble Style"
         ) {
-            // Message Delay Slider
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -490,9 +461,8 @@ fun EditorPanel(
                     color = IgBlue.copy(alpha = 0.16f),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    val formattedDelay = String.format("%.1fs", messageDelaySec)
                     Text(
-                        text = formattedDelay,
+                        text = String.format("%.1fs", messageDelaySec),
                         style = MaterialTheme.typography.labelSmall,
                         color = ElectricCyan,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -503,8 +473,7 @@ fun EditorPanel(
             Slider(
                 value = messageDelaySec,
                 onValueChange = { raw ->
-                    val snapped = (raw * 10f).roundToInt() / 10f
-                    onDelayChange(snapped)
+                    onDelayChange((raw * 10f).roundToInt() / 10f)
                 },
                 valueRange = 0.4f..3.5f,
                 colors = SliderDefaults.colors(
@@ -515,9 +484,6 @@ fun EditorPanel(
                 modifier = Modifier.testTag("delay_slider")
             )
 
-            Spacer(Modifier.height(6.dp))
-
-            // Typing Indicator Toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -563,9 +529,6 @@ fun EditorPanel(
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
-
-            // Pop Sound Effect Toggle + Test Button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -631,62 +594,6 @@ fun EditorPanel(
                     )
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Background Mode Selector
-            Text(
-                text = stringResource(R.string.label_background_mode),
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary
-            )
-            Spacer(Modifier.height(8.dp))
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                maxItemsInEachRow = 2
-            ) {
-                BackgroundMode.entries.forEach { mode ->
-                    val selected = mode == backgroundMode
-                    BackgroundModeOption(
-                        mode = mode,
-                        selected = selected,
-                        onClick = { onBackgroundModeChange(mode) },
-                        modifier = Modifier.weight(1f, fill = true)
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = backgroundMode == BackgroundMode.GAMEPLAY_CUTS) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
-                    Text(
-                        text = "Gameplay Cut Cadence",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ElectricCyan
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        GameplayCutMode.entries.forEach { cutMode ->
-                            FilterChip(
-                                selected = cutMode == gameplayCutMode,
-                                onClick = { onGameplayCutModeChange(cutMode) },
-                                label = { Text(cutMode.label, style = MaterialTheme.typography.labelMedium) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = IgBlue.copy(alpha = 0.24f),
-                                    selectedLabelColor = ElectricCyan
-                                ),
-                                modifier = Modifier.testTag("cut_mode_${cutMode.name.lowercase()}")
-                            )
-                        }
-                    }
-                }
-            }
         }
 
         Row(
@@ -694,7 +601,7 @@ fun EditorPanel(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedButton(
-                onClick = { onNavigateStep(1) },
+                onClick = onBackStep,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .weight(0.42f)
@@ -707,11 +614,11 @@ fun EditorPanel(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("Script")
+                Text("Background")
             }
 
             Button(
-                onClick = { onNavigateStep(3) },
+                onClick = onNextStep,
                 colors = ButtonDefaults.buttonColors(containerColor = IgBlue, contentColor = Color.White),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -719,7 +626,7 @@ fun EditorPanel(
                     .heightIn(min = 50.dp)
                     .testTag("step2_next_btn")
             ) {
-                Text("Next: Voices", fontWeight = FontWeight.SemiBold)
+                Text("Next: Voices & SFX", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(6.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
@@ -727,7 +634,6 @@ fun EditorPanel(
                     modifier = Modifier.size(18.dp)
                 )
             }
-        }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -835,7 +741,6 @@ private fun ImageSlotCard(
                             )
                         )
                 )
-                // Tag badge top-left
                 Surface(
                     color = Color.Black.copy(alpha = 0.72f),
                     shape = RoundedCornerShape(6.dp),
@@ -851,7 +756,6 @@ private fun ImageSlotCard(
                     )
                 }
 
-                // Remove button top-right
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -870,7 +774,6 @@ private fun ImageSlotCard(
                     )
                 }
 
-                // Bottom action to insert line referencing this image
                 Surface(
                     onClick = onInsertIntoScript,
                     color = IgBlue.copy(alpha = 0.88f),
@@ -916,102 +819,6 @@ private fun ImageSlotCard(
                     color = if (isReferencedInScript) StudioAmber else TextMuted
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun BackgroundModeOption(
-    mode: BackgroundMode,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        color = if (selected) IgBlue.copy(alpha = 0.16f) else StudioSurfaceVariant,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) ElectricCyan else StudioOutline
-        ),
-        modifier = modifier
-            .heightIn(min = 68.dp)
-            .testTag("bg_mode_${mode.name.lowercase()}")
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                when (mode) {
-                    BackgroundMode.PURE_BLACK -> {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(PureBlackBg)
-                                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                        )
-                    }
-                    BackgroundMode.CHROMA_GREEN -> {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(ChromaGreenBg)
-                                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                        )
-                    }
-                    BackgroundMode.TRANSPARENT -> {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF94A3B8), Color(0xFF334155))
-                                    )
-                                )
-                                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                        )
-                    }
-                    BackgroundMode.GAMEPLAY_CUTS -> {
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xFF38BDF8), Color(0xFF8B5CF6))
-                                    )
-                                )
-                                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                        )
-                    }
-                }
-
-                Text(
-                    text = mode.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = mode.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) ElectricCyan else TextMuted,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

@@ -98,6 +98,50 @@ class VoiceAudioProcessor(private val context: Context) {
         }.start()
     }
 
+    fun playSfx(pcm: ShortArray, volume: Float = 0.85f) {
+        if (pcm.size <= 200) return
+        val scaled = ShortArray(pcm.size) { i ->
+            (pcm[i] * volume).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        Thread {
+            var track: AudioTrack? = null
+            try {
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(TARGET_SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(scaled.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                track.write(scaled, 0, scaled.size)
+                track.play()
+                val sleepMs = ((scaled.size.toLong() * 1000L) / TARGET_SAMPLE_RATE) + 60L
+                Thread.sleep(sleepMs)
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    track?.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    track?.release()
+                } catch (_: Throwable) {
+                }
+            }
+        }.start()
+    }
+
     fun decodeUriToMono44kPcm(uri: Uri): ShortArray? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null

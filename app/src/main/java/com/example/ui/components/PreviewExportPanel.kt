@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -81,6 +82,7 @@ import com.example.model.TimelinePlan
 import com.example.renderer.DmCanvasRenderer
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.IgBlue
+import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioMint
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioRose
@@ -99,7 +101,9 @@ fun PreviewExportPanel(
     isPlaying: Boolean,
     backgroundMode: BackgroundMode,
     gameplayCutMode: GameplayCutMode,
+    backgroundVideoFrame: Bitmap?,
     alignedVoiceCount: Int,
+    autoSfxCount: Int,
     showSafeZoneGuide: Boolean,
     avatarBitmap: Bitmap?,
     imageSlots: Map<String, Bitmap>,
@@ -173,10 +177,34 @@ fun PreviewExportPanel(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = if (alignedVoiceCount > 0) "Voice Sync ($alignedVoiceCount)" else "Auto Timing",
+                            text = if (alignedVoiceCount > 0) "Voice ($alignedVoiceCount)" else "Auto Timing",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (alignedVoiceCount > 0) StudioMint else TextMuted
                         )
+                    }
+                }
+                if (autoSfxCount > 0) {
+                    Surface(
+                        color = StudioAmber.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = StudioAmber,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "SFX ($autoSfxCount)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StudioAmber
+                            )
+                        }
                     }
                 }
             }
@@ -246,7 +274,8 @@ fun PreviewExportPanel(
                         avatarBitmap = avatarBitmap,
                         images = imageSlots,
                         showSafeZoneGuide = showSafeZoneGuide,
-                        gameplayCutMode = gameplayCutMode
+                        gameplayCutMode = gameplayCutMode,
+                        backgroundVideoFrame = backgroundVideoFrame
                     )
                 }
             }

@@ -30,9 +30,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -61,18 +61,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.Sender
+import com.example.ui.components.BackgroundStepPanel
 import com.example.ui.components.EditorPanel
 import com.example.ui.components.PreviewExportPanel
 import com.example.ui.components.VoiceSyncPanel
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.IgBlue
+import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioMint
 import com.example.ui.theme.StudioOutline
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioSurfaceVariant
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.DmStudioViewModel
@@ -84,6 +85,14 @@ fun DmStudioScreen(
     val context = LocalContext.current
 
     val activeStep by viewModel.activeStep.collectAsStateWithLifecycle()
+
+    // Step 1: Main Background Video & Layer Mode
+    val backgroundMode by viewModel.backgroundMode.collectAsStateWithLifecycle()
+    val gameplayCutMode by viewModel.gameplayCutMode.collectAsStateWithLifecycle()
+    val backgroundVideoInfo by viewModel.backgroundVideoInfo.collectAsStateWithLifecycle()
+    val isLoadingBgVideo by viewModel.isLoadingBgVideo.collectAsStateWithLifecycle()
+
+    // Step 2: Dialogue Script, Images & Bubble Timing
     val scriptText by viewModel.scriptText.collectAsStateWithLifecycle()
     val parseResult by viewModel.parseResult.collectAsStateWithLifecycle()
     val avatarBitmap by viewModel.avatarBitmap.collectAsStateWithLifecycle()
@@ -91,23 +100,35 @@ fun DmStudioScreen(
     val messageDelaySec by viewModel.messageDelaySec.collectAsStateWithLifecycle()
     val typingEnabled by viewModel.typingIndicatorEnabled.collectAsStateWithLifecycle()
     val popSoundEnabled by viewModel.popSoundEnabled.collectAsStateWithLifecycle()
-    val backgroundMode by viewModel.backgroundMode.collectAsStateWithLifecycle()
-    val gameplayCutMode by viewModel.gameplayCutMode.collectAsStateWithLifecycle()
+
+    // Step 3: Character Voices & Sound Effects Auto-Placement
+    val silenceGapMs by viewModel.silenceGapMs.collectAsStateWithLifecycle()
+    val p1Voice by viewModel.p1Voice.collectAsStateWithLifecycle()
+    val p2Voice by viewModel.p2Voice.collectAsStateWithLifecycle()
+    val lineAlignments by viewModel.lineAlignments.collectAsStateWithLifecycle()
+    val voiceStatusMessage by viewModel.voiceStatusMessage.collectAsStateWithLifecycle()
+    val sfxAssets by viewModel.sfxAssets.collectAsStateWithLifecycle()
+    val sfxAssignments by viewModel.sfxAssignments.collectAsStateWithLifecycle()
+    val sfxVolume by viewModel.sfxVolume.collectAsStateWithLifecycle()
+    val sfxStatusMessage by viewModel.sfxStatusMessage.collectAsStateWithLifecycle()
+
+    // Step 4: Playback & Export
     val showSafeZoneGuide by viewModel.showSafeZoneGuide.collectAsStateWithLifecycle()
     val timelinePlan by viewModel.timelinePlan.collectAsStateWithLifecycle()
     val currentTimeMs by viewModel.currentTimeMs.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val exportState by viewModel.exportState.collectAsStateWithLifecycle()
 
-    // Step 3 ElevenLabs Voice & Alignment States
-    val silenceGapMs by viewModel.silenceGapMs.collectAsStateWithLifecycle()
-    val p1Voice by viewModel.p1Voice.collectAsStateWithLifecycle()
-    val p2Voice by viewModel.p2Voice.collectAsStateWithLifecycle()
-    val lineAlignments by viewModel.lineAlignments.collectAsStateWithLifecycle()
-    val voiceStatusMessage by viewModel.voiceStatusMessage.collectAsStateWithLifecycle()
-
     // Track which media target is being picked via zero-permission Android Photo Picker
     var pendingImageSlotKey by remember { mutableStateOf<String?>(null) }
+
+    val bgVideoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.setBackgroundVideoFromUri(uri)
+        }
+    }
 
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -143,6 +164,14 @@ fun DmStudioScreen(
         }
     }
 
+    val sfxAudioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.uploadSfxFiles(uris)
+        }
+    }
+
     // Support system back gesture stepping back from secondary workflow steps
     BackHandler(enabled = activeStep > 1) {
         viewModel.setActiveStep((activeStep - 1).coerceAtLeast(1))
@@ -151,6 +180,9 @@ fun DmStudioScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isSplitScreen = maxWidth >= 720.dp
         val alignedCount = lineAlignments.values.count { it.pcm != null }
+        val autoSfxCount = sfxAssignments.values.count { it.sfxId != null }
+        val bgReady = backgroundVideoInfo.uri != null
+        val previewBgFrame = viewModel.getBackgroundPreviewFrame(currentTimeMs)
 
         Scaffold(
             containerColor = StudioBackground,
@@ -161,6 +193,7 @@ fun DmStudioScreen(
                         messageCount = parseResult.messages.size,
                         durationMs = timelinePlan.totalDurationMs,
                         alignedCount = alignedCount,
+                        autoSfxCount = autoSfxCount,
                         showQuickPreviewButton = !isSplitScreen && activeStep != 4,
                         onQuickPreview = {
                             viewModel.setActiveStep(4)
@@ -169,7 +202,9 @@ fun DmStudioScreen(
                     )
                     StudioStepperBar(
                         activeStep = activeStep,
+                        bgReady = bgReady,
                         alignedVoiceCount = alignedCount,
+                        autoSfxCount = autoSfxCount,
                         isSplitScreen = isSplitScreen,
                         onSelectStep = { step ->
                             if (isSplitScreen && step == 4) {
@@ -195,8 +230,24 @@ fun DmStudioScreen(
                                 .fillMaxHeight()
                         ) {
                             when (if (activeStep == 4) 3 else activeStep) {
-                                1, 2 -> EditorPanel(
-                                    activeStep = activeStep,
+                                1 -> BackgroundStepPanel(
+                                    backgroundMode = backgroundMode,
+                                    gameplayCutMode = gameplayCutMode,
+                                    backgroundVideoInfo = backgroundVideoInfo,
+                                    isLoadingBgVideo = isLoadingBgVideo,
+                                    onPickBackgroundVideo = {
+                                        bgVideoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                        )
+                                    },
+                                    onClearBackgroundVideo = viewModel::clearBackgroundVideo,
+                                    onBackgroundModeChange = viewModel::setBackgroundMode,
+                                    onGameplayCutModeChange = viewModel::setGameplayCutMode,
+                                    onNextStep = { viewModel.setActiveStep(2) },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                2 -> EditorPanel(
                                     scriptText = scriptText,
                                     parseResult = parseResult,
                                     avatarBitmap = avatarBitmap,
@@ -204,8 +255,6 @@ fun DmStudioScreen(
                                     messageDelaySec = messageDelaySec,
                                     typingIndicatorEnabled = typingEnabled,
                                     popSoundEnabled = popSoundEnabled,
-                                    backgroundMode = backgroundMode,
-                                    gameplayCutMode = gameplayCutMode,
                                     onScriptChange = viewModel::updateScriptText,
                                     onLoadSample = viewModel::loadSampleScript,
                                     onClearScript = viewModel::clearScript,
@@ -228,9 +277,8 @@ fun DmStudioScreen(
                                     onTypingToggle = viewModel::setTypingIndicatorEnabled,
                                     onPopSoundToggle = viewModel::setPopSoundEnabled,
                                     onTestPopSound = viewModel::testPopSound,
-                                    onBackgroundModeChange = viewModel::setBackgroundMode,
-                                    onGameplayCutModeChange = viewModel::setGameplayCutMode,
-                                    onNavigateStep = viewModel::setActiveStep,
+                                    onBackStep = { viewModel.setActiveStep(1) },
+                                    onNextStep = { viewModel.setActiveStep(3) },
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -240,6 +288,10 @@ fun DmStudioScreen(
                                     silenceGapMs = silenceGapMs,
                                     statusMessage = voiceStatusMessage,
                                     timelinePlan = timelinePlan,
+                                    sfxAssets = sfxAssets,
+                                    sfxAssignments = sfxAssignments,
+                                    sfxVolume = sfxVolume,
+                                    sfxStatusMessage = sfxStatusMessage,
                                     onUploadVoice = { sender ->
                                         val mime = arrayOf("audio/*")
                                         if (sender == Sender.PERSON1) p1AudioPickerLauncher.launch(mime)
@@ -254,6 +306,16 @@ fun DmStudioScreen(
                                     onNudgeLine = viewModel::nudgeLine,
                                     onDurationSliderChange = viewModel::setLineClipDuration,
                                     onResetNudges = viewModel::resetNudges,
+                                    onUploadSfx = {
+                                        sfxAudioPickerLauncher.launch(arrayOf("audio/*"))
+                                    },
+                                    onLoadDemoSfx = viewModel::loadDemoSfxPack,
+                                    onRemoveSfx = viewModel::removeSfxAsset,
+                                    onClearAllSfx = viewModel::clearAllSfx,
+                                    onRerunAutoSfx = { viewModel.rerunAutoSfxPlacement(preserveManualEdits = false) },
+                                    onSelectLineSfx = viewModel::setLineSfx,
+                                    onPreviewSfx = viewModel::previewSfxAsset,
+                                    onSfxVolumeChange = viewModel::setSfxVolume,
                                     onNavigateStep = viewModel::setActiveStep,
                                     isSplitScreen = true,
                                     modifier = Modifier.fillMaxSize()
@@ -269,7 +331,9 @@ fun DmStudioScreen(
                             isPlaying = isPlaying,
                             backgroundMode = backgroundMode,
                             gameplayCutMode = gameplayCutMode,
+                            backgroundVideoFrame = previewBgFrame,
                             alignedVoiceCount = alignedCount,
+                            autoSfxCount = autoSfxCount,
                             showSafeZoneGuide = showSafeZoneGuide,
                             avatarBitmap = avatarBitmap,
                             imageSlots = imageSlots,
@@ -291,8 +355,24 @@ fun DmStudioScreen(
                     }
                 } else {
                     when (activeStep) {
-                        1, 2 -> EditorPanel(
-                            activeStep = activeStep,
+                        1 -> BackgroundStepPanel(
+                            backgroundMode = backgroundMode,
+                            gameplayCutMode = gameplayCutMode,
+                            backgroundVideoInfo = backgroundVideoInfo,
+                            isLoadingBgVideo = isLoadingBgVideo,
+                            onPickBackgroundVideo = {
+                                bgVideoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                )
+                            },
+                            onClearBackgroundVideo = viewModel::clearBackgroundVideo,
+                            onBackgroundModeChange = viewModel::setBackgroundMode,
+                            onGameplayCutModeChange = viewModel::setGameplayCutMode,
+                            onNextStep = { viewModel.setActiveStep(2) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        2 -> EditorPanel(
                             scriptText = scriptText,
                             parseResult = parseResult,
                             avatarBitmap = avatarBitmap,
@@ -300,8 +380,6 @@ fun DmStudioScreen(
                             messageDelaySec = messageDelaySec,
                             typingIndicatorEnabled = typingEnabled,
                             popSoundEnabled = popSoundEnabled,
-                            backgroundMode = backgroundMode,
-                            gameplayCutMode = gameplayCutMode,
                             onScriptChange = viewModel::updateScriptText,
                             onLoadSample = viewModel::loadSampleScript,
                             onClearScript = viewModel::clearScript,
@@ -324,9 +402,8 @@ fun DmStudioScreen(
                             onTypingToggle = viewModel::setTypingIndicatorEnabled,
                             onPopSoundToggle = viewModel::setPopSoundEnabled,
                             onTestPopSound = viewModel::testPopSound,
-                            onBackgroundModeChange = viewModel::setBackgroundMode,
-                            onGameplayCutModeChange = viewModel::setGameplayCutMode,
-                            onNavigateStep = viewModel::setActiveStep,
+                            onBackStep = { viewModel.setActiveStep(1) },
+                            onNextStep = { viewModel.setActiveStep(3) },
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -336,6 +413,10 @@ fun DmStudioScreen(
                             silenceGapMs = silenceGapMs,
                             statusMessage = voiceStatusMessage,
                             timelinePlan = timelinePlan,
+                            sfxAssets = sfxAssets,
+                            sfxAssignments = sfxAssignments,
+                            sfxVolume = sfxVolume,
+                            sfxStatusMessage = sfxStatusMessage,
                             onUploadVoice = { sender ->
                                 val mime = arrayOf("audio/*")
                                 if (sender == Sender.PERSON1) p1AudioPickerLauncher.launch(mime)
@@ -350,6 +431,16 @@ fun DmStudioScreen(
                             onNudgeLine = viewModel::nudgeLine,
                             onDurationSliderChange = viewModel::setLineClipDuration,
                             onResetNudges = viewModel::resetNudges,
+                            onUploadSfx = {
+                                sfxAudioPickerLauncher.launch(arrayOf("audio/*"))
+                            },
+                            onLoadDemoSfx = viewModel::loadDemoSfxPack,
+                            onRemoveSfx = viewModel::removeSfxAsset,
+                            onClearAllSfx = viewModel::clearAllSfx,
+                            onRerunAutoSfx = { viewModel.rerunAutoSfxPlacement(preserveManualEdits = false) },
+                            onSelectLineSfx = viewModel::setLineSfx,
+                            onPreviewSfx = viewModel::previewSfxAsset,
+                            onSfxVolumeChange = viewModel::setSfxVolume,
                             onNavigateStep = viewModel::setActiveStep,
                             isSplitScreen = false,
                             modifier = Modifier.fillMaxSize()
@@ -361,7 +452,9 @@ fun DmStudioScreen(
                             isPlaying = isPlaying,
                             backgroundMode = backgroundMode,
                             gameplayCutMode = gameplayCutMode,
+                            backgroundVideoFrame = previewBgFrame,
                             alignedVoiceCount = alignedCount,
+                            autoSfxCount = autoSfxCount,
                             showSafeZoneGuide = showSafeZoneGuide,
                             avatarBitmap = avatarBitmap,
                             imageSlots = imageSlots,
@@ -391,6 +484,7 @@ private fun StudioTopHeader(
     messageCount: Int,
     durationMs: Long,
     alignedCount: Int,
+    autoSfxCount: Int,
     showQuickPreviewButton: Boolean,
     onQuickPreview: () -> Unit
 ) {
@@ -434,11 +528,12 @@ private fun StudioTopHeader(
                             color = TextPrimary
                         )
                         val durText = String.format("%.1fs", durationMs / 1000f)
-                        val syncSuffix = if (alignedCount > 0) " • $alignedCount synced" else ""
+                        val syncSuffix = if (alignedCount > 0) " • $alignedCount voice" else ""
+                        val sfxSuffix = if (autoSfxCount > 0) " • $autoSfxCount SFX" else ""
                         Text(
-                            text = "$messageCount bubbles • $durText$syncSuffix",
+                            text = "$messageCount bubbles • $durText$syncSuffix$sfxSuffix",
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (alignedCount > 0) StudioMint else TextSecondary
+                            color = if (alignedCount > 0 || autoSfxCount > 0) StudioMint else TextSecondary
                         )
                     }
                 }
@@ -496,15 +591,17 @@ private data class StepItem(
 @Composable
 private fun StudioStepperBar(
     activeStep: Int,
+    bgReady: Boolean,
     alignedVoiceCount: Int,
+    autoSfxCount: Int,
     isSplitScreen: Boolean,
     onSelectStep: (Int) -> Unit
 ) {
     val steps = remember {
         listOf(
-            StepItem(1, "Script", Icons.Default.EditNote),
-            StepItem(2, "Style & BG", Icons.Default.Tune),
-            StepItem(3, "Voices", Icons.Default.GraphicEq),
+            StepItem(1, "Bg Video", Icons.Default.Movie),
+            StepItem(2, "Script", Icons.Default.EditNote),
+            StepItem(3, "Voice & SFX", Icons.Default.GraphicEq),
             StepItem(4, "Export", Icons.Default.MovieCreation)
         )
     }
@@ -524,13 +621,19 @@ private fun StudioStepperBar(
             ) {
                 steps.forEach { step ->
                     val isSelected = activeStep == step.number || (isSplitScreen && step.number == 4)
-                    val hasVoiceReady = step.number == 3 && alignedVoiceCount > 0
+                    val step3Count = alignedVoiceCount + autoSfxCount
+                    val hasReadyBadge = (step.number == 1 && bgReady) || (step.number == 3 && step3Count > 0)
+                    val badgeColor = if (step.number == 3 && autoSfxCount > 0 && alignedVoiceCount == 0) {
+                        StudioAmber
+                    } else {
+                        StudioMint
+                    }
 
                     Surface(
                         onClick = { onSelectStep(step.number) },
                         color = when {
                             activeStep == step.number -> IgBlue.copy(alpha = 0.22f)
-                            hasVoiceReady -> StudioMint.copy(alpha = 0.14f)
+                            hasReadyBadge -> badgeColor.copy(alpha = 0.14f)
                             else -> StudioSurfaceVariant
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -538,7 +641,7 @@ private fun StudioStepperBar(
                             width = if (activeStep == step.number) 1.5.dp else 1.dp,
                             color = when {
                                 activeStep == step.number -> ElectricCyan
-                                hasVoiceReady -> StudioMint.copy(alpha = 0.7f)
+                                hasReadyBadge -> badgeColor.copy(alpha = 0.7f)
                                 isSelected -> IgBlue.copy(alpha = 0.6f)
                                 else -> StudioOutline
                             }
@@ -558,7 +661,7 @@ private fun StudioStepperBar(
                                     .background(
                                         color = when {
                                             activeStep == step.number -> ElectricCyan
-                                            hasVoiceReady -> StudioMint
+                                            hasReadyBadge -> badgeColor
                                             else -> StudioOutline
                                         },
                                         shape = CircleShape
@@ -569,7 +672,7 @@ private fun StudioStepperBar(
                                     text = "${step.number}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (activeStep == step.number || hasVoiceReady) Color.Black else TextPrimary
+                                    color = if (activeStep == step.number || hasReadyBadge) Color.Black else TextPrimary
                                 )
                             }
 
@@ -578,7 +681,7 @@ private fun StudioStepperBar(
                                 contentDescription = null,
                                 tint = when {
                                     activeStep == step.number -> ElectricCyan
-                                    hasVoiceReady -> StudioMint
+                                    hasReadyBadge -> badgeColor
                                     else -> TextSecondary
                                 },
                                 modifier = Modifier.size(16.dp)
@@ -591,11 +694,11 @@ private fun StudioStepperBar(
                                 color = if (activeStep == step.number) TextPrimary else TextSecondary
                             )
 
-                            if (hasVoiceReady) {
+                            if (step.number == 3 && step3Count > 0) {
                                 Text(
-                                    text = "($alignedVoiceCount)",
+                                    text = "($alignedVoiceCount/$autoSfxCount)",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = StudioMint,
+                                    color = badgeColor,
                                     fontWeight = FontWeight.Bold
                                 )
                             }

@@ -601,6 +601,64 @@
       border: 1px solid var(--border);
     }
 
+    .bg-strip {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-top: 4px;
+    }
+
+    .bg-strip img {
+      width: 54px;
+      height: 88px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .sfx-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sfx-asset-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+    }
+
+    .sfx-line-box {
+      background: #0e1420;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sfx-line-box.assigned {
+      border-color: rgba(245, 158, 11, 0.55);
+    }
+
+    .sfx-select {
+      background: var(--surface-3);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 12px;
+      max-width: 100%;
+    }
+
     /* Right Panel Preview */
     .preview-stage-wrap {
       display: flex;
@@ -678,19 +736,19 @@
     </header>
 
     <nav class="stepper-bar" id="stepperBar">
-      <button class="step-tab active" type="button" data-step="1">
+      <button class="step-tab active" type="button" data-step="1" id="step1TabBtn">
         <span class="step-num">1</span>
-        <span class="step-label">Script</span>
+        <span class="step-label">Bg Video</span>
       </button>
-      <button class="step-tab" type="button" data-step="2">
+      <button class="step-tab" type="button" data-step="2" id="step2TabBtn">
         <span class="step-num">2</span>
-        <span class="step-label">Style &amp; BG</span>
+        <span class="step-label">Script</span>
       </button>
       <button class="step-tab" type="button" data-step="3" id="step3TabBtn">
         <span class="step-num">3</span>
-        <span class="step-label">Voices</span>
+        <span class="step-label">Voice &amp; SFX</span>
       </button>
-      <button class="step-tab" type="button" data-step="4">
+      <button class="step-tab" type="button" data-step="4" id="step4TabBtn">
         <span class="step-num">4</span>
         <span class="step-label">Export</span>
       </button>
@@ -699,13 +757,84 @@
     <main class="workspace">
       <!-- LEFT PANEL: MULTI-STEP STUDIO (STEPS 1-3, PLUS STEP 4 ON MOBILE) -->
       <section class="panel-left" id="panelLeft">
-        <!-- STEP 1: SCRIPT & MEDIA -->
+        <!-- STEP 1: MAIN BACKGROUND VIDEO -->
         <div class="step-pane active" id="stepPane1">
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Step 1 — DM Script</h2>
+              <h2 class="card-title">Step 1 — Main Background Video</h2>
+              <button class="btn-ghost" id="clearGameplayBtn" type="button" style="min-height:34px;padding:4px 10px;">Clear</button>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--text-dim);line-height:1.45;">
+              Upload a long main background video (like Minecraft parkour or gameplay) that sits underneath the DM chat overlay with clean cuts or looping across the full duration.
+            </p>
+
+            <div class="voice-card" id="bgVideoCard">
+              <div class="card-header">
+                <div style="flex:1;min-width:0;">
+                  <strong style="font-size:13.5px;display:block;" id="bgVideoTitle">No video chosen (Procedural Parkour Active)</strong>
+                  <span id="gameplayClipsStatus" style="font-size:12px;color:var(--text-dim);">Upload .mp4, .mov, or .webm gameplay video(s)</span>
+                </div>
+                <button class="btn-tonal" id="uploadGameplayBtn" type="button">Upload Video</button>
+              </div>
+              <input type="file" id="gameplayFileInput" class="hidden-input" accept="video/*" multiple />
+              <div class="bg-strip" id="bgPreviewStrip" style="display:none;"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Background Layer &amp; Cut Mode</h2>
+            </div>
+
+            <div class="bg-grid" id="bgModeGrid">
+              <button class="bg-option selected" type="button" data-bg="gameplay">
+                <span><span class="swatch" style="background:linear-gradient(135deg,#38bdf8,#8b5cf6);"></span>Main Video</span>
+                <small>Parkour / loop / cuts</small>
+              </button>
+              <button class="bg-option" type="button" data-bg="black">
+                <span><span class="swatch" style="background:#000;"></span>Pure Black</span>
+                <small>#000000 Screen overlay</small>
+              </button>
+              <button class="bg-option" type="button" data-bg="green">
+                <span><span class="swatch" style="background:#00ff00;"></span>Chroma Green</span>
+                <small>#00FF00 Chroma key</small>
+              </button>
+              <button class="bg-option" type="button" data-bg="transparent">
+                <span><span class="swatch" style="background:linear-gradient(135deg,#94a3b8,#334155);"></span>Transparent</span>
+                <small>Alpha WebM export</small>
+              </button>
+            </div>
+
+            <div id="gameplayConfigBox" style="margin-top:4px;padding-top:10px;border-top:1px solid var(--border);">
+              <div class="control-row">
+                <div class="control-label">
+                  <strong>Cuts &amp; Looping Across Duration</strong>
+                  <span>Clean hard cuts or continuous loop</span>
+                </div>
+                <select id="gameplayCutMode" class="sfx-select">
+                  <option value="speaker">Cut on speaker turn</option>
+                  <option value="every2">Cut every 2 lines</option>
+                  <option value="everyline">Cut every line</option>
+                  <option value="timed">Cut every 3.5s</option>
+                  <option value="loop">Continuous loop</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-footer">
+            <span></span>
+            <button class="btn-primary" type="button" data-goto-step="2">Next: Dialogue Script &amp; Images →</button>
+          </div>
+        </div>
+
+        <!-- STEP 2: DIALOGUE SCRIPT, IMAGES & BUBBLE TIMING -->
+        <div class="step-pane" id="stepPane2">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Step 2 — Dialogue Script &amp; SFX Tags</h2>
               <div class="btn-row">
-                <button class="btn-tonal" id="loadSampleBtn" type="button">Load Sample Script</button>
+                <button class="btn-tonal" id="loadSampleBtn" type="button">Load Sample</button>
                 <button class="btn-ghost" id="clearScriptBtn" type="button">Clear</button>
               </div>
             </div>
@@ -715,18 +844,19 @@
               <button class="chip" type="button" data-insert="p2">+ Person 2</button>
               <button class="chip" type="button" data-insert="imgtext">+ Img + Text</button>
               <button class="chip" type="button" data-insert="imgonly">+ Img Only</button>
+              <button class="chip" type="button" data-insert="sfxboom" style="color:var(--amber);">+ [sfx:boom]</button>
             </div>
 
             <textarea
               id="scriptInput"
               class="script-box"
               spellcheck="false"
-              placeholder="Dilog/person1/line1/(Hello bro)&#10;Dilog/person2/line1/(What's up?)&#10;Dilog/person1/line2/[img1]/(Look at this)"
+              placeholder="Dilog/person1/line1/(Hello bro)&#10;Dilog/person2/line1/[sfx:woah]/(What's up?)&#10;Dilog/person1/line2/[img1]/(Look at this)"
             ></textarea>
 
             <div class="status-line">
               <span id="parseStatus" class="status-ok">6 bubbles ready</span>
-              <span>Dilog/person1|person2/lineN/(text)</span>
+              <span>Optional: [sfx:boom|woah|none]</span>
             </div>
           </div>
 
@@ -751,17 +881,9 @@
             <input type="file" id="slotFileInput" class="hidden-input" accept="image/*" />
           </div>
 
-          <div class="step-footer">
-            <span></span>
-            <button class="btn-primary" type="button" data-goto-step="2">Next: Style &amp; BG →</button>
-          </div>
-        </div>
-
-        <!-- STEP 2: TIMING, STYLE & GAMEPLAY BACKGROUND -->
-        <div class="step-pane" id="stepPane2">
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Step 2 — Timing &amp; Style</h2>
+              <h2 class="card-title">Timing &amp; Bubble Style</h2>
             </div>
 
             <div>
@@ -801,71 +923,21 @@
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Background &amp; Gameplay Cuts</h2>
-            </div>
-
-            <div class="bg-grid" id="bgModeGrid">
-              <button class="bg-option selected" type="button" data-bg="black">
-                <span><span class="swatch" style="background:#000;"></span>Pure Black</span>
-                <small>#000000 Screen overlay</small>
-              </button>
-              <button class="bg-option" type="button" data-bg="green">
-                <span><span class="swatch" style="background:#00ff00;"></span>Chroma Green</span>
-                <small>#00FF00 Chroma key</small>
-              </button>
-              <button class="bg-option" type="button" data-bg="transparent">
-                <span><span class="swatch" style="background:linear-gradient(135deg,#94a3b8,#334155);"></span>Transparent</span>
-                <small>Alpha WebM export</small>
-              </button>
-              <button class="bg-option" type="button" data-bg="gameplay">
-                <span><span class="swatch" style="background:linear-gradient(135deg,#22c55e,#0ea5e9);"></span>Gameplay Cuts</span>
-                <small>Auto-cut video backdrop</small>
-              </button>
-            </div>
-
-            <div id="gameplayConfigBox" style="display:none;margin-top:6px;padding-top:10px;border-top:1px solid var(--border);">
-              <div class="btn-row" style="justify-content:space-between;">
-                <div>
-                  <strong style="font-size:13px;display:block;">Background Gameplay Clips</strong>
-                  <span id="gameplayClipsStatus" style="font-size:12px;color:var(--text-dim);">No clips uploaded — using animated parkour demo backdrop</span>
-                </div>
-                <div class="btn-row">
-                  <button class="btn-tonal" id="uploadGameplayBtn" type="button">+ Add Video Clips</button>
-                  <button class="btn-ghost" id="clearGameplayBtn" type="button">Clear</button>
-                </div>
-              </div>
-              <input type="file" id="gameplayFileInput" class="hidden-input" accept="video/*" multiple />
-              <div class="control-row" style="margin-top:8px;">
-                <div class="control-label">
-                  <strong>Cut Style</strong>
-                  <span>Clean hard cuts synced to dialogue</span>
-                </div>
-                <select id="gameplayCutMode" style="background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 10px;font-size:12.5px;">
-                  <option value="speaker">Cut on every speaker turn</option>
-                  <option value="every2">Cut every 2 lines</option>
-                  <option value="everyline">Cut on every new line</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
           <div class="step-footer">
-            <button class="btn-ghost" type="button" data-goto-step="1">← Back</button>
-            <button class="btn-primary" type="button" data-goto-step="3">Next: ElevenLabs Voices →</button>
+            <button class="btn-ghost" type="button" data-goto-step="1">← Background</button>
+            <button class="btn-primary" type="button" data-goto-step="3">Next: Voices &amp; SFX →</button>
           </div>
         </div>
 
-        <!-- STEP 3: ELEVENLABS VOICE UPLOAD, EXTRACTION & ALIGNMENT -->
+        <!-- STEP 3: CHARACTER VOICES, SOUND EFFECTS & AUTO-PLACEMENT -->
         <div class="step-pane" id="stepPane3">
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Step 3 — ElevenLabs Character Voices</h2>
-              <button class="btn-mint" id="generateDemoVoicesBtn" type="button">Generate Demo Voices</button>
+              <h2 class="card-title">Step 3 — Character Voices</h2>
+              <button class="btn-mint" id="generateDemoVoicesBtn" type="button">Demo Voices</button>
             </div>
             <p style="margin:0;font-size:12.5px;color:var(--text-dim);line-height:1.45;">
-              Upload one combined ElevenLabs audio file per character (or select multiple individual clips in order). We extract speech pauses &amp; transcripts, align them to each script line, and mix them into the final video.
+              Upload combined ElevenLabs audio per character (or individual clips in order). Speech pauses &amp; transcripts align every line's timestamps.
             </p>
 
             <div class="voice-slot-grid">
@@ -881,7 +953,7 @@
                 </div>
                 <input type="file" id="voiceInputP1" class="hidden-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" multiple />
                 <label style="font-size:11.5px;color:var(--text-dim);font-weight:600;">Extracted / Editable Transcript (P1)</label>
-                <textarea id="transcriptP1" class="transcript-box" placeholder="Auto-populated after speech extraction or paste ElevenLabs lines (1 per line)..."></textarea>
+                <textarea id="transcriptP1" class="transcript-box" placeholder="Auto-populated or paste ElevenLabs lines (1 per line)..."></textarea>
               </div>
 
               <!-- Character 2 Voice Slot -->
@@ -896,7 +968,7 @@
                 </div>
                 <input type="file" id="voiceInputP2" class="hidden-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" multiple />
                 <label style="font-size:11.5px;color:var(--text-dim);font-weight:600;">Extracted / Editable Transcript (P2)</label>
-                <textarea id="transcriptP2" class="transcript-box" placeholder="Auto-populated after speech extraction or paste ElevenLabs lines (1 per line)..."></textarea>
+                <textarea id="transcriptP2" class="transcript-box" placeholder="Auto-populated or paste ElevenLabs lines (1 per line)..."></textarea>
               </div>
             </div>
 
@@ -913,7 +985,7 @@
 
             <div class="btn-row">
               <button class="btn-primary" id="autoAlignBtn" type="button" style="flex:1;">⚡ Extract Segments &amp; Auto-Align</button>
-              <button class="btn-tonal" id="speechTranscribeBtn" type="button">🎙 Speech-to-Text Match</button>
+              <button class="btn-tonal" id="speechTranscribeBtn" type="button">🎙 Speech Match</button>
             </div>
 
             <div class="status-line">
@@ -921,16 +993,51 @@
             </div>
           </div>
 
+          <!-- SOUND EFFECTS & AUTOMATIC PLACEMENT CARD -->
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Alignment Preview &amp; Fine-Tuning</h2>
+              <h2 class="card-title">Sound Effects &amp; Auto-Placement</h2>
+              <button class="mini-btn" id="clearSfxBtn" type="button">Clear SFX</button>
+            </div>
+            <p style="margin:0;font-size:12.5px;color:var(--text-dim);line-height:1.45;">
+              Upload dramatic impact/riser or comical "woah" SFX files. Twists, emotional reactions, threats/money cues &amp; inline images are scored automatically with anti-spam cooldown.
+            </p>
+
+            <div class="btn-row">
+              <button class="btn-tonal" id="uploadSfxBtn" type="button" style="flex:1;">+ Upload SFX Files</button>
+              <button class="btn-ghost" id="demoSfxPackBtn" type="button" style="flex:1;color:var(--amber);border-color:rgba(245,158,11,0.45);">⚡ Demo SFX Pack</button>
+            </div>
+            <input type="file" id="sfxFileInput" class="hidden-input" accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm" multiple />
+
+            <div class="sfx-list" id="sfxLibraryList"></div>
+
+            <div class="control-row">
+              <div class="control-label">
+                <strong>SFX Mix Level</strong>
+                <span>Volume when mixing sound effects with voices</span>
+              </div>
+              <span class="badge" id="sfxVolumeBadge" style="color:var(--amber);">85%</span>
+            </div>
+            <input type="range" id="sfxVolumeSlider" min="0" max="1.25" step="0.05" value="0.85" />
+
+            <button class="btn-tonal" id="autoPlaceSfxBtn" type="button" style="color:var(--amber);border-color:rgba(245,158,11,0.5);">
+              ⚡ Auto-Place Best SFX on Highlights
+            </button>
+            <div class="status-line">
+              <span id="sfxStatusText" style="color:var(--text-dim);">Upload SFX clips or load Demo SFX Pack for smart placement.</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Line Sync &amp; Auto-SFX Timeline</h2>
               <button class="mini-btn" id="resetNudgesBtn" type="button">Reset Nudges</button>
             </div>
             <div class="align-list" id="alignmentList"></div>
           </div>
 
           <div class="step-footer">
-            <button class="btn-ghost" type="button" data-goto-step="2">← Back</button>
+            <button class="btn-ghost" type="button" data-goto-step="2">← Script</button>
             <button class="btn-primary" type="button" data-goto-step="4">Next: Preview &amp; Export →</button>
           </div>
         </div>
@@ -939,7 +1046,10 @@
       <!-- RIGHT PANEL: STEP 4 LIVE 9:16 PREVIEW & SYNCED EXPORT -->
       <section class="panel-right panel-hidden-mobile" id="panelRight">
         <div class="card-header">
-          <span class="badge" id="previewSyncBadge">Upper-Middle Overlay Zone</span>
+          <div class="btn-row">
+            <span class="badge" id="previewSyncBadge">Main Video + Overlay</span>
+            <span class="badge" id="previewSfxBadge" style="color:var(--amber);display:none;">0 SFX</span>
+          </div>
           <label style="font-size:12px;color:var(--text-dim);display:flex;align-items:center;gap:6px;cursor:pointer;">
             <input type="checkbox" id="safeZoneToggle" checked />
             Safe Zone Guide
@@ -965,7 +1075,7 @@
         </div>
 
         <button class="btn-primary" id="exportBtn" type="button" style="min-height:52px;font-size:15px;">
-          ⬇ Export Synced 60fps Video (.webm)
+          ⬇ Export 1080×1920 60fps Video (.webm)
         </button>
 
         <div class="export-status" id="exportStatusBox">
@@ -974,7 +1084,7 @@
         </div>
 
         <div class="step-footer" id="mobileStep4Back" style="display:none;">
-          <button class="btn-ghost" type="button" data-goto-step="3">← Back to Voices</button>
+          <button class="btn-ghost" type="button" data-goto-step="3">← Back to Voices &amp; SFX</button>
         </div>
       </section>
     </main>
@@ -1013,13 +1123,13 @@
         delaySec: 1.2,
         typingEnabled: true,
         popSoundEnabled: true,
-        bgMode: "black",
+        bgMode: "gameplay",
         showSafeZone: true,
         avatarImg: null,
         images: {},
 
-        // Gameplay clips
-        gameplayVideos: [], // { videoEl, url, duration }
+        // Gameplay clips / Main Background Video
+        gameplayVideos: [], // { name, videoEl, url, duration }
         gameplayCutMode: "speaker",
 
         // ElevenLabs voice buffers & extracted segments per character
@@ -1032,6 +1142,11 @@
         // Per-line alignment state keyed by msg.id
         // { audioBuffer, sourceStartSec, sourceEndSec, matchedText, confidence, nudgeMs, durationAdjustMs }
         lineAlignments: {},
+
+        // Sound effects library & per-line auto-placed cue assignments
+        sfxAssets: [], // { id, name, category, audioBuffer }
+        sfxAssignments: {}, // msg.id -> { sfxId, reason, isManual }
+        sfxVolume: 0.85,
 
         currentTimeMs: 0,
         smoothedScrollY: 0,
@@ -1046,6 +1161,7 @@
       const headerStats = document.getElementById("headerStats");
       const syncModeBadge = document.getElementById("syncModeBadge");
       const previewSyncBadge = document.getElementById("previewSyncBadge");
+      const previewSfxBadge = document.getElementById("previewSfxBadge");
       const avatarPreviewBox = document.getElementById("avatarPreviewBox");
       const avatarStatusText = document.getElementById("avatarStatusText");
       const avatarFileInput = document.getElementById("avatarFileInput");
@@ -1056,6 +1172,9 @@
       const typingToggle = document.getElementById("typingToggle");
       const popSoundToggle = document.getElementById("popSoundToggle");
       const safeZoneToggle = document.getElementById("safeZoneToggle");
+      const bgVideoCard = document.getElementById("bgVideoCard");
+      const bgVideoTitle = document.getElementById("bgVideoTitle");
+      const bgPreviewStrip = document.getElementById("bgPreviewStrip");
       const gameplayConfigBox = document.getElementById("gameplayConfigBox");
       const gameplayClipsStatus = document.getElementById("gameplayClipsStatus");
       const gameplayFileInput = document.getElementById("gameplayFileInput");
@@ -1089,7 +1208,13 @@
       const silenceGapBadge = document.getElementById("silenceGapBadge");
       const alignmentSummary = document.getElementById("alignmentSummary");
       const alignmentList = document.getElementById("alignmentList");
+      const step1TabBtn = document.getElementById("step1TabBtn");
       const step3TabBtn = document.getElementById("step3TabBtn");
+      const sfxFileInput = document.getElementById("sfxFileInput");
+      const sfxLibraryList = document.getElementById("sfxLibraryList");
+      const sfxVolumeSlider = document.getElementById("sfxVolumeSlider");
+      const sfxVolumeBadge = document.getElementById("sfxVolumeBadge");
+      const sfxStatusText = document.getElementById("sfxStatusText");
 
       // Audio Context & Playback Node Tracking
       let audioCtx = null;
@@ -1151,6 +1276,28 @@
         src.connect(gain);
         gain.connect(destinationNode || ac.destination);
         src.start(whenAudioCtxSec, safeStart, safeDur);
+        if (!destinationNode) {
+          activePlaybackNodes.push(src);
+        }
+        return src;
+      }
+
+      function scheduleSfxClip(audioBuffer, whenAudioCtxSec, volume = 0.85, destinationNode = null) {
+        if (!audioBuffer || volume <= 0.01) return null;
+        const ac = ensureAudioCtx();
+        const src = ac.createBufferSource();
+        src.buffer = audioBuffer;
+        const gain = ac.createGain();
+        const dur = audioBuffer.duration;
+        const fade = Math.min(0.02, dur * 0.2);
+        gain.gain.setValueAtTime(volume, whenAudioCtxSec);
+        if (dur > fade) {
+          gain.gain.setValueAtTime(volume, whenAudioCtxSec + dur - fade);
+          gain.gain.linearRampToValueAtTime(0.001, whenAudioCtxSec + dur);
+        }
+        src.connect(gain);
+        gain.connect(destinationNode || ac.destination);
+        src.start(whenAudioCtxSec);
         if (!destinationNode) {
           activePlaybackNodes.push(src);
         }
@@ -1246,7 +1393,7 @@
         return c;
       }
 
-      // Script Parser
+      // Script Parser (with optional [sfx:tag] overrides)
       function parseScript(text) {
         const lines = text.split(/\r?\n/);
         const messages = [];
@@ -1254,6 +1401,7 @@
         const refImages = new Set();
         const headerRe = /^(?:dilog|dialog)\s*\/\s*(person1|person2)\s*\/\s*([^/]+?)\s*\/\s*(.+)$/i;
         const imgRe = /\[(img\d+)\]/i;
+        const sfxTagRe = /[\[{]sfx\s*:\s*([^\]}]+)[\]}]/i;
         const textRe = /\(([\s\S]*)\)/;
 
         lines.forEach((raw, idx) => {
@@ -1266,7 +1414,14 @@
           }
           const sender = m[1].toLowerCase() === "person1" ? "person1" : "person2";
           const lineLabel = m[2].trim();
-          const payload = m[3].trim();
+          let payload = m[3].trim();
+
+          const sfxMatch = payload.match(sfxTagRe);
+          const forcedSfxTag = sfxMatch ? sfxMatch[1].trim() : null;
+          if (sfxMatch) {
+            payload = payload.replace(sfxMatch[0], "").trim().replace(/^\/+|\/+$/g, "").trim();
+          }
+
           const imgMatch = payload.match(imgRe);
           const imageKey = imgMatch ? imgMatch[1].toLowerCase() : null;
           if (imageKey) refImages.add(imageKey);
@@ -1287,13 +1442,15 @@
             lineLabel,
             sender,
             text: msgText || null,
-            imageKey
+            imageKey,
+            forcedSfxTag
           });
         });
 
         state.messages = messages;
         state.warnings = warnings;
         state.referencedImages = refImages;
+        autoAssignSfx(true);
         autoAlignVoices(false);
         renderStatusAndSlots();
       }
@@ -1570,13 +1727,16 @@
           }
 
           const endTimeMs = appearMs + voiceDurMs;
+          const sfxAssign = state.sfxAssignments[msg.id];
+          const sfxObj = sfxAssign?.sfxId ? state.sfxAssets.find((a) => a.id === sfxAssign.sfxId) : null;
           events.push({
             messageIndex: i,
             message: msg,
             typingStartMs,
             appearMs,
             endTimeMs,
-            alignment: align || null
+            alignment: align || null,
+            sfxAsset: sfxObj || null
           });
 
           cursorMs = endTimeMs + (hasAnyVoices ? interLineGapMs : 0);
@@ -1594,14 +1754,313 @@
         updateHeaderBadges();
       }
 
+      // ============================================================
+      // STEP 3B: SOUND EFFECTS CLASSIFIER & AUTO-PLACEMENT ENGINE
+      // ============================================================
+      const SFX_CAT_LABELS = {
+        DRAMATIC_IMPACT: "Dramatic Impact",
+        SUSPENSE_RISER: "Suspense Riser",
+        COMICAL_SURPRISE: "Comical / Woah",
+        GENERAL_ACCENT: "General Accent"
+      };
+
+      const DRAMATIC_CUE_RE = /\b(million|billion|thousand|money|cash|bank|rich|broke|secret|truth|lied|lying|cheated|exposed|caught|police|arrested|fired|dead|kill|knife|blood|dark|curse|insane|crazy|unbelievable|never|reveal|proof|watch this|look at|wait until|plot twist|betrayed|warning|danger|shocked|impossible|illegal)\b|\$\s*\d+/gi;
+      const COMICAL_CUE_RE = /\b(bro|bruh|ain't no way|aint no way|no way|what|wait|wtf|wth|omg|oh my|woah|whoa|cap|fr|real|really|seriously|ayo|sus|wild|tripping|clown|cooked|rip|lol|lmao|nah|huh)\b/gi;
+      const SUSPENSE_CUE_RE = /\b(wait|hold on|listen|guess what|until|suddenly|then|behind|door|midnight|silence|whisper|don't move|dont move|look closer)\b|\.\.\./gi;
+
+      function classifySfxAsset(name, audioBuffer) {
+        const lower = (name || "").toLowerCase();
+        if (/(boom|impact|vine|bass|slam|hit|thud|drop|braam|dramatic|punch|thunder)/.test(lower)) {
+          return "DRAMATIC_IMPACT";
+        }
+        if (/(riser|whoosh|tension|sweep|build|glitch|horror|scary|reveal|swish|suspense)/.test(lower)) {
+          return "SUSPENSE_RISER";
+        }
+        if (/(woah|whoa|bruh|meme|boing|huh|funny|laugh|comedy|comical|scream|gasp|wow|oof|honk|pop|ding)/.test(lower)) {
+          return "COMICAL_SURPRISE";
+        }
+        // Fallback: audio envelope analysis
+        const ch = audioBuffer.getChannelData(0);
+        const half = Math.floor(ch.length / 2);
+        if (half < 100) return "GENERAL_ACCENT";
+        let s1 = 0; let s2 = 0; let zc = 0;
+        for (let i = 0; i < half; i++) {
+          s1 += ch[i] * ch[i];
+          if (i > 0 && ((ch[i] >= 0) !== (ch[i - 1] >= 0))) zc++;
+        }
+        for (let i = half; i < ch.length; i++) s2 += ch[i] * ch[i];
+        const rms1 = Math.sqrt(s1 / half);
+        const rms2 = Math.sqrt(s2 / Math.max(1, ch.length - half));
+        const zcr = zc / Math.max(0.01, half / audioBuffer.sampleRate);
+        if (rms2 > rms1 * 1.28) return "SUSPENSE_RISER";
+        if (zcr < 450) return "DRAMATIC_IMPACT";
+        return "COMICAL_SURPRISE";
+      }
+
+      function autoAssignSfx(preserveManualEdits = true) {
+        const next = {};
+        if (state.messages.length === 0) {
+          state.sfxAssignments = next;
+          return;
+        }
+        if (state.sfxAssets.length === 0) {
+          state.messages.forEach((msg) => {
+            const prev = state.sfxAssignments[msg.id];
+            next[msg.id] = (preserveManualEdits && prev?.isManual && prev.sfxId === null)
+              ? prev
+              : { sfxId: null, reason: "No SFX uploaded", isManual: false };
+          });
+          state.sfxAssignments = next;
+          renderSfxLibraryUI();
+          return;
+        }
+
+        const counters = {};
+        function pickAsset(preferred) {
+          const fallbackOrder = preferred === "SUSPENSE_RISER"
+            ? ["SUSPENSE_RISER", "DRAMATIC_IMPACT"]
+            : preferred === "DRAMATIC_IMPACT"
+              ? ["DRAMATIC_IMPACT", "SUSPENSE_RISER"]
+              : preferred === "COMICAL_SURPRISE"
+                ? ["COMICAL_SURPRISE", "GENERAL_ACCENT"]
+                : ["GENERAL_ACCENT", "COMICAL_SURPRISE"];
+          let bucket = null;
+          for (const cat of fallbackOrder) {
+            const matches = state.sfxAssets.filter((a) => a.category === cat);
+            if (matches.length > 0) { bucket = matches; break; }
+          }
+          if (!bucket || bucket.length === 0) bucket = state.sfxAssets;
+          const idx = counters[preferred] || 0;
+          counters[preferred] = idx + 1;
+          return bucket[idx % bucket.length];
+        }
+
+        let lastPlacedIndex = -10;
+        let lastPlacedCategory = null;
+
+        state.messages.forEach((msg, index) => {
+          const prev = state.sfxAssignments[msg.id];
+          if (preserveManualEdits && prev?.isManual) {
+            if (prev.sfxId === null || state.sfxAssets.some((a) => a.id === prev.sfxId)) {
+              next[msg.id] = prev;
+              if (prev.sfxId !== null) {
+                lastPlacedIndex = index;
+                lastPlacedCategory = state.sfxAssets.find((a) => a.id === prev.sfxId)?.category || null;
+              }
+              return;
+            }
+          }
+
+          if (msg.forcedSfxTag) {
+            const tagLower = msg.forcedSfxTag.toLowerCase();
+            if (tagLower === "none" || tagLower === "off" || tagLower === "mute") {
+              next[msg.id] = { sfxId: null, reason: "Script [sfx:none]", isManual: false };
+              return;
+            }
+            const numMatch = tagLower.match(/^sfx(\d+)$/) || tagLower.match(/^(\d+)$/);
+            let matched = null;
+            if (numMatch) {
+              const idx1 = parseInt(numMatch[1], 10) - 1;
+              if (idx1 >= 0 && idx1 < state.sfxAssets.length) matched = state.sfxAssets[idx1];
+            }
+            if (!matched) {
+              matched = state.sfxAssets.find((a) => a.name.toLowerCase().includes(tagLower))
+                || state.sfxAssets.find((a) => a.category.toLowerCase().includes(tagLower))
+                || pickAsset(/(boom|impact|hit|bass)/.test(tagLower) ? "DRAMATIC_IMPACT" : /(riser|whoosh|suspense)/.test(tagLower) ? "SUSPENSE_RISER" : "COMICAL_SURPRISE");
+            }
+            next[msg.id] = { sfxId: matched.id, reason: `Script tag [sfx:${msg.forcedSfxTag}]`, isManual: false };
+            lastPlacedIndex = index;
+            lastPlacedCategory = matched.category;
+            return;
+          }
+
+          const text = msg.text || "";
+          const hasImg = !!msg.imageKey;
+          let dramatic = 0; let comical = 0; let suspense = 0;
+          const reasons = [];
+
+          if (hasImg) { dramatic += 3; comical += 2; reasons.push("Image reveal"); }
+          const dHits = (text.match(DRAMATIC_CUE_RE) || []).length;
+          if (dHits > 0) { dramatic += dHits * 3; reasons.push("Twist/Impact cue"); }
+          const cHits = (text.match(COMICAL_CUE_RE) || []).length + (/[💀😭😱🤯😂🤡🔥👀]/.test(text) ? 1 : 0);
+          if (cHits > 0) { comical += cHits * 3; reasons.push("Reaction cue"); }
+          const sHits = (text.match(SUSPENSE_CUE_RE) || []).length;
+          if (sHits > 0) { suspense += sHits * 2; reasons.push("Suspense cue"); }
+
+          if (text.includes("?!") || text.includes("!!") || (text.match(/!/g) || []).length >= 2) {
+            comical += 2; dramatic += 1; reasons.push("High emphasis");
+          }
+          const hasCaps = text.split(/\s+/).some((w) => {
+            const letters = w.replace(/[^a-zA-Z]/g, "");
+            return letters.length >= 3 && letters === letters.toUpperCase();
+          });
+          if (hasCaps) { comical += 2; dramatic += 1; reasons.push("ALL CAPS"); }
+
+          const topScore = Math.max(dramatic, comical, suspense);
+          if (topScore < 2) {
+            next[msg.id] = { sfxId: null, reason: "Mundane line (kept clean)", isManual: false };
+            return;
+          }
+
+          const chosenCat = (dramatic >= comical && dramatic >= suspense)
+            ? "DRAMATIC_IMPACT"
+            : (suspense > comical && suspense > dramatic)
+              ? "SUSPENSE_RISER"
+              : "COMICAL_SURPRISE";
+
+          const isBackToBack = (index - lastPlacedIndex) <= 1;
+          const allowClimax = hasImg || (topScore >= 5 && chosenCat !== lastPlacedCategory);
+          if (isBackToBack && !allowClimax) {
+            next[msg.id] = { sfxId: null, reason: "Cooldown (prevents spam)", isManual: false };
+            return;
+          }
+
+          const asset = pickAsset(chosenCat);
+          next[msg.id] = { sfxId: asset.id, reason: `Auto: ${reasons.slice(0, 2).join(" + ")}`, isManual: false };
+          lastPlacedIndex = index;
+          lastPlacedCategory = asset.category;
+        });
+
+        state.sfxAssignments = next;
+        renderSfxLibraryUI();
+      }
+
+      async function generateDemoSfxPack() {
+        const sr = 44100;
+        // 1. Dramatic boom impact
+        const boomCtx = new OfflineAudioContext(1, Math.floor(sr * 0.65), sr);
+        const bOsc = boomCtx.createOscillator();
+        const bGain = boomCtx.createGain();
+        bOsc.type = "sine";
+        bOsc.frequency.setValueAtTime(150, 0);
+        bOsc.frequency.exponentialRampToValueAtTime(36, 0.45);
+        bGain.gain.setValueAtTime(0.85, 0);
+        bGain.gain.exponentialRampToValueAtTime(0.001, 0.62);
+        bOsc.connect(bGain);
+        bGain.connect(boomCtx.destination);
+        bOsc.start(0);
+        bOsc.stop(0.64);
+        const boomBuf = await boomCtx.startRendering();
+
+        // 2. Suspense riser whoosh
+        const riseCtx = new OfflineAudioContext(1, Math.floor(sr * 0.72), sr);
+        const rOsc = riseCtx.createOscillator();
+        const rGain = riseCtx.createGain();
+        rOsc.type = "triangle";
+        rOsc.frequency.setValueAtTime(180, 0);
+        rOsc.frequency.exponentialRampToValueAtTime(980, 0.7);
+        rGain.gain.setValueAtTime(0.01, 0);
+        rGain.gain.linearRampToValueAtTime(0.65, 0.62);
+        rGain.gain.exponentialRampToValueAtTime(0.001, 0.71);
+        rOsc.connect(rGain);
+        rGain.connect(riseCtx.destination);
+        rOsc.start(0);
+        rOsc.stop(0.71);
+        const riseBuf = await riseCtx.startRendering();
+
+        // 3. Comical woah reaction
+        const woahCtx = new OfflineAudioContext(1, Math.floor(sr * 0.52), sr);
+        const wOsc = woahCtx.createOscillator();
+        const wGain = woahCtx.createGain();
+        wOsc.type = "sawtooth";
+        wOsc.frequency.setValueAtTime(320, 0);
+        wOsc.frequency.linearRampToValueAtTime(660, 0.24);
+        wOsc.frequency.linearRampToValueAtTime(340, 0.50);
+        const wFilt = woahCtx.createBiquadFilter();
+        wFilt.type = "lowpass";
+        wFilt.frequency.setValueAtTime(1600, 0);
+        wGain.gain.setValueAtTime(0.01, 0);
+        wGain.gain.linearRampToValueAtTime(0.55, 0.04);
+        wGain.gain.exponentialRampToValueAtTime(0.001, 0.51);
+        wOsc.connect(wFilt);
+        wFilt.connect(wGain);
+        wGain.connect(woahCtx.destination);
+        wOsc.start(0);
+        wOsc.stop(0.51);
+        const woahBuf = await woahCtx.startRendering();
+
+        const demos = [
+          { id: "demo_sfx_boom", name: "dramatic_boom_impact.wav", category: "DRAMATIC_IMPACT", audioBuffer: boomBuf },
+          { id: "demo_sfx_riser", name: "suspense_riser_whoosh.wav", category: "SUSPENSE_RISER", audioBuffer: riseBuf },
+          { id: "demo_sfx_woah", name: "comedy_woah_reaction.wav", category: "COMICAL_SURPRISE", audioBuffer: woahBuf }
+        ];
+        const existingIds = new Set(state.sfxAssets.map((a) => a.id));
+        state.sfxAssets = [...state.sfxAssets, ...demos.filter((d) => !existingIds.has(d.id))];
+        autoAssignSfx(false);
+        rebuildTimeline();
+        renderAlignmentUI();
+      }
+
+      async function handleSfxUpload(fileList) {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+        const ac = ensureAudioCtx();
+        for (const f of files) {
+          try {
+            const arr = await f.arrayBuffer();
+            const decoded = await ac.decodeAudioData(arr);
+            const category = classifySfxAsset(f.name, decoded);
+            state.sfxAssets.push({
+              id: `sfx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              name: f.name,
+              category,
+              audioBuffer: decoded
+            });
+          } catch (_) {}
+        }
+        autoAssignSfx(true);
+        rebuildTimeline();
+        renderAlignmentUI();
+      }
+
+      function renderSfxLibraryUI() {
+        sfxLibraryList.innerHTML = "";
+        state.sfxAssets.forEach((asset) => {
+          const row = document.createElement("div");
+          row.className = "sfx-asset-row";
+          row.innerHTML = `
+            <button class="mini-btn sfx-play-btn" type="button">▶</button>
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(asset.name)}</div>
+              <div style="font-size:11px;color:var(--amber);">${SFX_CAT_LABELS[asset.category] || "SFX"} • ${asset.audioBuffer.duration.toFixed(2)}s</div>
+            </div>
+            <button class="mini-btn sfx-del-btn" type="button">✕</button>
+          `;
+          row.querySelector(".sfx-play-btn").onclick = () => {
+            const ac = ensureAudioCtx();
+            scheduleSfxClip(asset.audioBuffer, ac.currentTime + 0.01, state.sfxVolume);
+          };
+          row.querySelector(".sfx-del-btn").onclick = () => {
+            state.sfxAssets = state.sfxAssets.filter((a) => a.id !== asset.id);
+            autoAssignSfx(true);
+            rebuildTimeline();
+            renderAlignmentUI();
+          };
+          sfxLibraryList.appendChild(row);
+        });
+
+        const placed = Object.values(state.sfxAssignments).filter((a) => a.sfxId).length;
+        sfxStatusText.textContent = state.sfxAssets.length === 0
+          ? "Upload SFX clips or load Demo SFX Pack for smart cue placement."
+          : `Auto-placed SFX on ${placed} of ${state.messages.length} lines (cooldown active).`;
+        sfxStatusText.style.color = state.sfxAssets.length > 0 ? "var(--mint)" : "var(--text-dim)";
+      }
+
       function updateHeaderBadges() {
         const syncedCount = Object.keys(state.lineAlignments).length;
+        const autoSfxCount = Object.values(state.sfxAssignments).filter((a) => a.sfxId).length;
         const durSec = (state.totalDurationMs / 1000).toFixed(1);
-        const modeText = syncedCount > 0 ? `${syncedCount} voice-synced` : "Auto Timing";
-        headerStats.textContent = `${state.messages.length} lines • ${durSec}s • ${modeText}`;
-        syncModeBadge.textContent = syncedCount > 0 ? `VOICE SYNC (${syncedCount})` : "1080×1920 • 60 FPS";
-        previewSyncBadge.textContent = syncedCount > 0 ? "ElevenLabs Voice-Synced" : "Upper-Middle Overlay Zone";
-        step3TabBtn.classList.toggle("synced", syncedCount > 0);
+        const modeText = syncedCount > 0 ? `${syncedCount} voice` : "Auto Timing";
+        const sfxText = autoSfxCount > 0 ? ` • ${autoSfxCount} SFX` : "";
+        headerStats.textContent = `${state.messages.length} lines • ${durSec}s • ${modeText}${sfxText}`;
+        syncModeBadge.textContent = syncedCount > 0 || autoSfxCount > 0
+          ? `VOICE (${syncedCount}) • SFX (${autoSfxCount})`
+          : "1080×1920 • 60 FPS";
+        previewSyncBadge.textContent = syncedCount > 0 ? "ElevenLabs Voice-Synced" : "Main Video + Overlay";
+        previewSfxBadge.style.display = autoSfxCount > 0 ? "inline-block" : "none";
+        previewSfxBadge.textContent = `SFX (${autoSfxCount})`;
+        step1TabBtn.classList.toggle("synced", state.gameplayVideos.length > 0);
+        step3TabBtn.classList.toggle("synced", syncedCount > 0 || autoSfxCount > 0);
       }
 
       function renderAlignmentUI() {
@@ -1622,12 +2081,16 @@
         const alignedCount = Object.keys(state.lineAlignments).length;
         alignmentSummary.textContent = alignedCount > 0
           ? `Aligned ${alignedCount} of ${state.messages.length} script lines to character audio.`
-          : "Upload voices or click 'Generate Demo Voices' to align lines.";
+          : "Upload voices or click 'Demo Voices' to align lines.";
+
+        renderSfxLibraryUI();
 
         alignmentList.innerHTML = "";
         state.events.forEach((ev) => {
           const msg = ev.message;
           const align = ev.alignment;
+          const sfxAssign = state.sfxAssignments[msg.id];
+          const assignedSfx = sfxAssign?.sfxId ? state.sfxAssets.find((a) => a.id === sfxAssign.sfxId) : null;
           const item = document.createElement("div");
           item.className = "align-item";
 
@@ -1638,6 +2101,13 @@
             ? `"${align.matchedText}" (${align.sourceStartSec.toFixed(2)}s–${align.sourceEndSec.toFixed(2)}s)`
             : "No voice clip (uses default delay)";
           const timeRange = `${(ev.appearMs / 1000).toFixed(2)}s → ${(ev.endTimeMs / 1000).toFixed(2)}s`;
+
+          const sfxOptionsHtml = [
+            `<option value="">None (Clean)</option>`,
+            ...state.sfxAssets.map((a) =>
+              `<option value="${escapeHtml(a.id)}" ${assignedSfx?.id === a.id ? "selected" : ""}>${escapeHtml(a.name)} (${SFX_CAT_LABELS[a.category] || "SFX"})</option>`
+            )
+          ].join("");
 
           item.innerHTML = `
             <div class="align-top">
@@ -1650,7 +2120,14 @@
                 <div style="font-size:13.5px;font-weight:600;margin-top:5px;">${escapeHtml(scriptDisplay)}</div>
                 <div style="font-size:12px;color:var(--text-dim);margin-top:2px;">Voice: ${escapeHtml(voiceDisplay)}</div>
               </div>
-              <button class="mini-btn play-line-btn" type="button" ${align ? "" : "disabled"}>▶ Play</button>
+              <button class="mini-btn play-line-btn" type="button" ${align ? "" : "disabled"}>▶ Voice</button>
+            </div>
+            <div class="sfx-line-box ${assignedSfx ? "assigned" : ""}">
+              <div style="flex:1;min-width:140px;">
+                <div style="font-size:11px;color:${assignedSfx ? "var(--amber)" : "var(--text-muted)"};margin-bottom:3px;">${escapeHtml(sfxAssign?.reason || (state.sfxAssets.length ? "Not assigned" : "No SFX loaded"))}</div>
+                <select class="sfx-select line-sfx-select" ${state.sfxAssets.length === 0 ? "disabled" : ""}>${sfxOptionsHtml}</select>
+              </div>
+              ${assignedSfx ? `<button class="mini-btn play-sfx-line-btn" type="button" style="color:var(--amber);">▶ SFX</button>` : ""}
             </div>
             <div class="align-controls">
               <span style="font-size:11.5px;color:var(--text-dim);">Start nudge:</span>
@@ -1667,6 +2144,29 @@
               stopAllActiveVoices();
               const ac = ensureAudioCtx();
               scheduleVoiceClip(align.audioBuffer, align.sourceStartSec, align.sourceEndSec, ac.currentTime + 0.02);
+            };
+          }
+
+          const sfxSelect = item.querySelector(".line-sfx-select");
+          if (sfxSelect) {
+            sfxSelect.onchange = () => {
+              const pickedId = sfxSelect.value || null;
+              const pickedAsset = pickedId ? state.sfxAssets.find((a) => a.id === pickedId) : null;
+              state.sfxAssignments[msg.id] = {
+                sfxId: pickedAsset ? pickedAsset.id : null,
+                reason: pickedAsset ? `Manual: ${pickedAsset.name}` : "Removed by user",
+                isManual: true
+              };
+              rebuildTimeline();
+              renderAlignmentUI();
+            };
+          }
+
+          const playSfxLineBtn = item.querySelector(".play-sfx-line-btn");
+          if (playSfxLineBtn && assignedSfx) {
+            playSfxLineBtn.onclick = () => {
+              const ac = ensureAudioCtx();
+              scheduleSfxClip(assignedSfx.audioBuffer, ac.currentTime + 0.01, state.sfxVolume);
             };
           }
 
@@ -2079,8 +2579,10 @@
         };
       }
 
-      // Compute clean cut segment index at timeMs
+      // Compute clean cut segment index or continuous loop at timeMs
       function getCutIndexAtTime(timeMs) {
+        if (state.gameplayCutMode === "loop") return 0;
+        if (state.gameplayCutMode === "timed") return Math.floor(Math.max(0, timeMs) / 3500);
         const appeared = state.events.filter((e) => timeMs >= e.appearMs);
         if (appeared.length === 0) return 0;
         if (state.gameplayCutMode === "everyline") return appeared.length - 1;
@@ -2099,7 +2601,10 @@
           const clip = state.gameplayVideos[cutIdx % state.gameplayVideos.length];
           const v = clip.videoEl;
           if (v.readyState >= 2 && v.videoWidth > 0) {
-            const targetTime = ((timeMs / 1000) + cutIdx * 2.3) % Math.max(0.5, clip.duration);
+            const safeDur = Math.max(0.5, clip.duration || 10);
+            const targetTime = state.gameplayCutMode === "loop"
+              ? (timeMs / 1000) % safeDur
+              : ((timeMs / 1000) + cutIdx * 4.2) % safeDur;
             if (Math.abs(v.currentTime - targetTime) > 0.14 && !v.seeking) {
               v.currentTime = targetTime;
             }
@@ -2364,11 +2869,14 @@
 
         state.events.forEach((ev) => {
           if (ev.appearMs > prevT && ev.appearMs <= nextT) {
+            const ac = ensureAudioCtx();
             if (state.popSoundEnabled) {
               playPopSound();
             }
+            if (ev.sfxAsset && ev.sfxAsset.audioBuffer) {
+              scheduleSfxClip(ev.sfxAsset.audioBuffer, ac.currentTime + 0.01, state.sfxVolume);
+            }
             if (ev.alignment && ev.alignment.audioBuffer) {
-              const ac = ensureAudioCtx();
               scheduleVoiceClip(
                 ev.alignment.audioBuffer,
                 ev.alignment.sourceStartSec,
@@ -2441,7 +2949,8 @@
           const ac = ensureAudioCtx();
           const audioDest = ac.createMediaStreamDestination();
           const hasVoiceClips = state.events.some((ev) => ev.alignment && ev.alignment.audioBuffer);
-          const hasAudio = state.popSoundEnabled || hasVoiceClips;
+          const hasSfxClips = state.events.some((ev) => ev.sfxAsset && ev.sfxAsset.audioBuffer);
+          const hasAudio = state.popSoundEnabled || hasVoiceClips || hasSfxClips;
 
           const canvasStream = canvas.captureStream(60);
           const combinedTracks = [
@@ -2476,13 +2985,17 @@
             };
           });
 
-          // Schedule aligned voices & pop SFX cleanly onto MediaStreamAudioDestinationNode
+          // Schedule aligned voices, auto-placed SFX & pop SFX cleanly onto MediaStreamAudioDestinationNode
           const startAudioCtxTime = ac.currentTime + 0.06;
           const scheduledVoiceNodes = [];
           state.events.forEach((ev) => {
             const eventTimeSec = startAudioCtxTime + ev.appearMs / 1000;
             if (state.popSoundEnabled) {
               playPopSound(audioDest, eventTimeSec, hasVoiceClips ? 0.18 : 0.28);
+            }
+            if (ev.sfxAsset && ev.sfxAsset.audioBuffer) {
+              const sNode = scheduleSfxClip(ev.sfxAsset.audioBuffer, eventTimeSec, state.sfxVolume, audioDest);
+              if (sNode) scheduledVoiceNodes.push(sNode);
             }
             if (ev.alignment && ev.alignment.audioBuffer) {
               const node = scheduleVoiceClip(
@@ -2670,9 +3183,10 @@
           const n = state.messages.length + 1;
           const mode = btn.getAttribute("data-insert");
           let line = "";
-          if (mode === "p1") line = `Dilog/person1/line${n}/(New message)`;
-          else if (mode === "p2") line = `Dilog/person2/line${n}/(Reply here)`;
+          if (mode === "p1") line = `Dilog/person1/line${n}/(Wait look at this!)`;
+          else if (mode === "p2") line = `Dilog/person2/line${n}/(No way that happened!)`;
           else if (mode === "imgtext") line = `Dilog/person1/line${n}/[img1]/(Look at this)`;
+          else if (mode === "sfxboom") line = `Dilog/person2/line${n}/[sfx:boom]/(Wait WHAT just happened?!)`;
           else line = `Dilog/person1/line${n}/[img1]`;
           const cur = scriptInput.value.trimEnd();
           scriptInput.value = cur ? `${cur}\n${line}` : line;
@@ -2760,9 +3274,41 @@
       document.getElementById("clearGameplayBtn").onclick = () => {
         state.gameplayVideos.forEach((v) => { try { URL.revokeObjectURL(v.url); } catch (_) {} });
         state.gameplayVideos = [];
-        gameplayClipsStatus.textContent = "No clips uploaded — using animated parkour demo backdrop";
+        bgVideoCard.classList.remove("ready");
+        bgVideoTitle.textContent = "No video chosen (Procedural Parkour Active)";
+        gameplayClipsStatus.textContent = "Upload .mp4, .mov, or .webm gameplay video(s)";
+        bgPreviewStrip.innerHTML = "";
+        bgPreviewStrip.style.display = "none";
+        updateHeaderBadges();
         drawAtTime(state.currentTimeMs, true);
       };
+
+      async function extractVideoThumbStrip(videoEl, durSec) {
+        const thumbs = [];
+        const tmp = document.createElement("canvas");
+        tmp.width = 120;
+        tmp.height = 196;
+        const tc = tmp.getContext("2d");
+        const count = 6;
+        for (let i = 0; i < count; i++) {
+          const targetT = Math.min(durSec - 0.1, (durSec * i) / count);
+          try {
+            await new Promise((res) => {
+              let done = false;
+              const finish = () => { if (!done) { done = true; res(); } };
+              videoEl.onseeked = finish;
+              setTimeout(finish, 350);
+              videoEl.currentTime = Math.max(0, targetT);
+            });
+            const s = Math.max(tmp.width / (videoEl.videoWidth || 1), tmp.height / (videoEl.videoHeight || 1));
+            const dw = (videoEl.videoWidth || tmp.width) * s;
+            const dh = (videoEl.videoHeight || tmp.height) * s;
+            tc.drawImage(videoEl, (tmp.width - dw) / 2, (tmp.height - dh) / 2, dw, dh);
+            thumbs.push(tmp.toDataURL("image/jpeg", 0.7));
+          } catch (_) {}
+        }
+        return thumbs;
+      }
 
       gameplayFileInput.onchange = async (e) => {
         const files = Array.from(e.target.files || []);
@@ -2778,9 +3324,30 @@
             v.onloadeddata = () => res();
             v.onerror = () => res();
           });
-          state.gameplayVideos.push({ videoEl: v, url, duration: v.duration || 10 });
+          state.gameplayVideos.push({ name: f.name, videoEl: v, url, duration: v.duration || 10 });
         }
-        gameplayClipsStatus.textContent = `${state.gameplayVideos.length} gameplay clip(s) ready for clean cuts`;
+        const first = state.gameplayVideos[0];
+        bgVideoCard.classList.add("ready");
+        bgVideoTitle.textContent = state.gameplayVideos.length === 1
+          ? first.name
+          : `${state.gameplayVideos.length} videos loaded (${first.name} + more)`;
+        const totalDur = state.gameplayVideos.reduce((a, b) => a + b.duration, 0);
+        gameplayClipsStatus.textContent = `${totalDur.toFixed(1)}s • ${first.videoEl.videoWidth || 1080}×${first.videoEl.videoHeight || 1920} ready`;
+
+        // Ensure Main Video mode is selected
+        state.bgMode = "gameplay";
+        document.querySelectorAll("#bgModeGrid .bg-option").forEach((b) => {
+          b.classList.toggle("selected", b.getAttribute("data-bg") === "gameplay");
+        });
+        gameplayConfigBox.style.display = "block";
+        previewFrame.classList.remove("checkerboard");
+
+        const thumbs = await extractVideoThumbStrip(first.videoEl, first.duration);
+        if (thumbs.length > 0) {
+          bgPreviewStrip.innerHTML = thumbs.map((src, i) => `<img src="${src}" alt="Frame ${i + 1}" />`).join("");
+          bgPreviewStrip.style.display = "flex";
+        }
+        updateHeaderBadges();
         drawAtTime(state.currentTimeMs, true);
       };
 
@@ -2789,7 +3356,7 @@
         drawAtTime(state.currentTimeMs, true);
       };
 
-      // Step 3 Voice Wiring
+      // Step 3 Voice & SFX Wiring
       document.getElementById("uploadVoiceP1Btn").onclick = () => {
         voiceInputP1.value = "";
         voiceInputP1.click();
@@ -2832,6 +3399,28 @@
         Object.values(state.lineAlignments).forEach((a) => { a.nudgeMs = 0; });
         rebuildTimeline();
         renderAlignmentUI();
+      };
+
+      document.getElementById("uploadSfxBtn").onclick = () => {
+        sfxFileInput.value = "";
+        sfxFileInput.click();
+      };
+      sfxFileInput.onchange = (e) => handleSfxUpload(e.target.files);
+      document.getElementById("demoSfxPackBtn").onclick = generateDemoSfxPack;
+      document.getElementById("clearSfxBtn").onclick = () => {
+        state.sfxAssets = [];
+        state.sfxAssignments = {};
+        rebuildTimeline();
+        renderAlignmentUI();
+      };
+      document.getElementById("autoPlaceSfxBtn").onclick = () => {
+        autoAssignSfx(false);
+        rebuildTimeline();
+        renderAlignmentUI();
+      };
+      sfxVolumeSlider.oninput = () => {
+        state.sfxVolume = parseFloat(sfxVolumeSlider.value);
+        sfxVolumeBadge.textContent = `${Math.round(state.sfxVolume * 100)}%`;
       };
 
       playPauseBtn.onclick = () => {
