@@ -1,11 +1,13 @@
 package com.example.parser
 
 import com.example.model.ChatMessage
+import com.example.model.LineAlignment
 import com.example.model.ParseResult
 import com.example.model.ParseWarning
 import com.example.model.Sender
 import com.example.model.TimelineEvent
 import com.example.model.TimelinePlan
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
 
@@ -59,16 +61,13 @@ object ScriptParser {
             val lineLabel = match.groupValues[2].trim()
             val payload = match.groupValues[3].trim()
 
-            // Extract optional [imgN]
             val imageMatch = imageTagRegex.find(payload)
             val imageKey = imageMatch?.groupValues?.get(1)?.lowercase()
             if (imageKey != null) {
                 referencedImages.add(imageKey)
             }
 
-            // Extract optional (text) from payload after removing [imgN] segments if outside parens
             val payloadWithoutImg = if (imageMatch != null) {
-                // Only strip [imgN] tokens that sit outside parentheses or strip first [imgN]/
                 payload.replaceFirst(imageMatch.value, "").trim().removePrefix("/").trim()
             } else {
                 payload
@@ -109,54 +108,75 @@ object ScriptParser {
     fun buildTimeline(
         messages: List<ChatMessage>,
         messageDelaySec: Float,
-        showTypingIndicator: Boolean
+        showTypingIndicator: Boolean,
+        alignments: Map<Int, LineAlignment> = emptyMap()
     ): TimelinePlan {
         if (messages.isEmpty()) {
             return TimelinePlan(events = emptyList(), totalDurationMs = 0L)
         }
 
-        val stepMs = (messageDelaySec * 1000f).roundToLong().coerceIn(350L, 5000L)
+        val hasVoices = alignments.isNotEmpty()
+        val fallbackStepMs = (messageDelaySec * 1000f).roundToLong().coerceIn(250L, 5000L)
+        val interLineGapMs = if (hasVoices) min(460L, (fallbackStepMs * 0.22f).roundToLong()) else fallbackStepMs
         val initialLeadMs = 320L
-        val endHoldMs = 1500L
+        val endHoldMs = 1400L
         val events = mutableListOf<TimelineEvent>()
 
         var cursorMs = initialLeadMs
         messages.forEachIndexed { index, message ->
+            val align = alignments[message.id]
+            val voiceDurMs = if (align != null) {
+                (align.clipDurationSec * 1000f).roundToLong().coerceAtLeast(220L)
+            } else {
+                fallbackStepMs
+            }
+
             val typingDurationMs = if (showTypingIndicator && message.sender == Sender.PERSON2) {
-                min(720L, (stepMs * 0.58f).roundToLong()).coerceAtLeast(320L)
+                if (hasVoices) 520L else min(680L, (fallbackStepMs * 0.55f).roundToLong()).coerceAtLeast(320L)
             } else {
                 0L
             }
 
-            val typingStartMs = if (typingDurationMs > 0L) {
+            var appearMs = cursorMs + (align?.nudgeMs ?: 0L)
+            if (index > 0) {
+                appearMs = max(events[index - 1].appearMs + 160L, appearMs)
+            } else {
+                appearMs = max(0L, appearMs)
+            }
+
+            var typingStartMs: Long? = null
+            if (typingDurationMs > 0L) {
                 if (index == 0) {
-                    cursorMs
+                    typingStartMs = max(0L, appearMs)
+                    appearMs = typingStartMs + typingDurationMs
                 } else {
-                    (cursorMs - typingDurationMs).coerceAtLeast(events.last().appearMs + 160L)
+                    val prevEnd = events[index - 1].endMs
+                    val desiredStart = appearMs - typingDurationMs
+                    if (desiredStart < prevEnd + 80L) {
+                        typingStartMs = prevEnd + 80L
+                        appearMs = typingStartMs + typingDurationMs
+                    } else {
+                        typingStartMs = desiredStart
+                    }
                 }
-            } else {
-                null
             }
 
-            val appearMs = if (index == 0 && typingStartMs != null) {
-                typingStartMs + typingDurationMs
-            } else {
-                cursorMs
-            }
-
+            val endMs = appearMs + voiceDurMs
             events.add(
                 TimelineEvent(
                     messageIndex = index,
                     message = message,
                     typingStartMs = typingStartMs,
-                    appearMs = appearMs
+                    appearMs = appearMs,
+                    endMs = endMs,
+                    alignment = align
                 )
             )
 
-            cursorMs = appearMs + stepMs
+            cursorMs = endMs + if (hasVoices) interLineGapMs else 0L
         }
 
-        val totalDurationMs = events.last().appearMs + endHoldMs
+        val totalDurationMs = events.last().endMs + endHoldMs
         return TimelinePlan(events = events, totalDurationMs = totalDurationMs)
     }
 }

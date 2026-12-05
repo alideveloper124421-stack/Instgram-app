@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.model.LineAlignment
 import com.example.model.Sender
 import com.example.parser.ScriptParser
 import org.junit.Assert.assertEquals
@@ -57,5 +58,43 @@ class ScriptParserTest {
                 assertNull(ev.typingStartMs)
             }
         }
+    }
+
+    @Test
+    fun timelineUsesVoiceAlignmentDurationsAndNudges() {
+        val script = """
+            Dilog/person1/line1/(First voice line)
+            Dilog/person2/line1/(Second reply line)
+        """.trimIndent()
+        val parsed = ScriptParser.parse(script)
+        val alignments = mapOf(
+            0 to LineAlignment(
+                messageId = 0,
+                pcm = null,
+                sourceStartSec = 0f,
+                sourceEndSec = 2.0f,
+                matchedText = "First voice line",
+                confidence = "Matched 100%",
+                nudgeMs = 100L
+            ),
+            1 to LineAlignment(
+                messageId = 1,
+                pcm = null,
+                sourceStartSec = 0f,
+                sourceEndSec = 1.5f,
+                matchedText = "Second reply line",
+                confidence = "Matched 100%",
+                nudgeMs = 0L
+            )
+        )
+
+        val plan = ScriptParser.buildTimeline(parsed.messages, 1.2f, showTypingIndicator = true, alignments = alignments)
+        assertEquals(2, plan.events.size)
+        val ev0 = plan.events[0]
+        val ev1 = plan.events[1]
+        assertEquals(420L, ev0.appearMs)
+        assertEquals(2420L, ev0.endMs)
+        assertTrue(ev1.typingStartMs != null && ev1.typingStartMs!! >= ev0.endMs + 80L)
+        assertEquals(1500L, ev1.endMs - ev1.appearMs)
     }
 }

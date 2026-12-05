@@ -21,6 +21,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.model.BackgroundMode
 import com.example.model.ChatMessage
+import com.example.model.GameplayCutMode
 import com.example.model.Sender
 import com.example.model.TimelineEvent
 import com.example.model.TimelinePlan
@@ -268,19 +269,25 @@ class DmCanvasRenderer(context: Context) {
         backgroundMode: BackgroundMode,
         avatarBitmap: Bitmap?,
         images: Map<String, Bitmap>,
-        showSafeZoneGuide: Boolean = false
+        showSafeZoneGuide: Boolean = false,
+        gameplayCutMode: GameplayCutMode = GameplayCutMode.SPEAKER_TURN
     ) {
         // Clear or fill background
         when (backgroundMode) {
             BackgroundMode.PURE_BLACK -> canvas.drawColor(Color.BLACK)
             BackgroundMode.CHROMA_GREEN -> canvas.drawColor(Color.rgb(0, 255, 0))
             BackgroundMode.TRANSPARENT -> canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            BackgroundMode.GAMEPLAY_CUTS -> canvas.drawColor(Color.rgb(12, 18, 32))
         }
 
         canvas.save()
         val scaleX = outputWidth.toFloat() / REF_WIDTH
         val scaleY = outputHeight.toFloat() / REF_HEIGHT
         canvas.scale(scaleX, scaleY)
+
+        if (backgroundMode == BackgroundMode.GAMEPLAY_CUTS) {
+            drawGameplayCutsBackground(canvas, timeMs, plan, gameplayCutMode)
+        }
 
         if (showSafeZoneGuide) {
             val guideRect = RectF(44f, VIEWPORT_TOP - 24f, REF_WIDTH - 44f, VIEWPORT_BOTTOM + 24f)
@@ -669,5 +676,75 @@ class DmCanvasRenderer(context: Context) {
             dotPaint.alpha = dotAlpha
             canvas.drawCircle(startX + i * dotSpacing, cy, 10f, dotPaint)
         }
+    }
+
+    private fun drawGameplayCutsBackground(
+        canvas: Canvas,
+        timeMs: Long,
+        plan: TimelinePlan,
+        cutMode: GameplayCutMode
+    ) {
+        val appeared = plan.events.filter { timeMs >= it.appearMs }
+        val cutIndex = when {
+            appeared.isEmpty() -> 0
+            cutMode == GameplayCutMode.EVERY_LINE -> appeared.size - 1
+            cutMode == GameplayCutMode.EVERY_TWO_LINES -> (appeared.size - 1) / 2
+            else -> {
+                var cuts = 0
+                for (i in 1 until appeared.size) {
+                    if (appeared[i].message.sender != appeared[i - 1].message.sender) cuts++
+                }
+                cuts
+            }
+        }
+
+        val palettes = arrayOf(
+            intArrayOf(Color.rgb(15, 23, 42), Color.rgb(30, 58, 138), Color.rgb(2, 132, 199)),
+            intArrayOf(Color.rgb(30, 27, 75), Color.rgb(109, 40, 217), Color.rgb(219, 39, 119)),
+            intArrayOf(Color.rgb(6, 78, 59), Color.rgb(4, 120, 87), Color.rgb(14, 165, 233))
+        )
+        val pal = palettes[cutIndex % palettes.size]
+        val bgPaint = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, REF_HEIGHT,
+                pal,
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, REF_WIDTH, REF_HEIGHT, bgPaint)
+
+        // Dynamic parkour horizon lines & blocks in lower gameplay half
+        val scrollPhase = ((timeMs * 0.22f) + cutIndex * 240f) % 180f
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(35, 255, 255, 255)
+            strokeWidth = 2.5f
+        }
+        var y = 1280f
+        while (y < REF_HEIGHT) {
+            val lineY = y + (scrollPhase % 60f)
+            canvas.drawLine(0f, lineY, REF_WIDTH, lineY, gridPaint)
+            y += 60f
+        }
+
+        val blockPaintA = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 56, 189, 248) }
+        val blockPaintB = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 52, 211, 153) }
+        for (b in 0 until 4) {
+            val bx = 120f + ((b * 230f + cutIndex * 95f) % 680f)
+            val by = 1330f + ((b * 135f + scrollPhase * 1.4f) % 470f)
+            val rect = RectF(bx, by, bx + 175f, by + 56f)
+            canvas.drawRoundRect(rect, 14f, 14f, if (b % 2 == 0) blockPaintA else blockPaintB)
+        }
+
+        // Top readability vignette behind DM overlay
+        val vigPaint = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, REF_HEIGHT,
+                intArrayOf(Color.argb(135, 0, 0, 0), Color.argb(70, 0, 0, 0), Color.argb(25, 0, 0, 0)),
+                floatArrayOf(0f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, REF_WIDTH, REF_HEIGHT, vigPaint)
     }
 }

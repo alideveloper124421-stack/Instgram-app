@@ -26,10 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Pause
@@ -50,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -73,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.BackgroundMode
 import com.example.model.ExportState
+import com.example.model.GameplayCutMode
 import com.example.model.TimelinePlan
 import com.example.renderer.DmCanvasRenderer
 import com.example.ui.theme.ElectricCyan
@@ -94,6 +98,8 @@ fun PreviewExportPanel(
     currentTimeMs: Long,
     isPlaying: Boolean,
     backgroundMode: BackgroundMode,
+    gameplayCutMode: GameplayCutMode,
+    alignedVoiceCount: Int,
     showSafeZoneGuide: Boolean,
     avatarBitmap: Bitmap?,
     imageSlots: Map<String, Bitmap>,
@@ -106,6 +112,7 @@ fun PreviewExportPanel(
     onExportVideo: () -> Unit,
     onShareExported: (ExportState.Success) -> Unit,
     onDismissExportState: () -> Unit,
+    onBackToVoices: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -126,14 +133,14 @@ fun PreviewExportPanel(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     color = StudioSurfaceElevated,
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "9:16 • 1080×1920",
+                        text = "9:16",
                         style = MaterialTheme.typography.labelSmall,
                         color = ElectricCyan,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -149,6 +156,28 @@ fun PreviewExportPanel(
                         color = TextSecondary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
+                }
+                Surface(
+                    color = if (alignedVoiceCount > 0) StudioMint.copy(alpha = 0.16f) else StudioSurfaceElevated,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = null,
+                            tint = if (alignedVoiceCount > 0) StudioMint else TextMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (alignedVoiceCount > 0) "Voice Sync ($alignedVoiceCount)" else "Auto Timing",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (alignedVoiceCount > 0) StudioMint else TextMuted
+                        )
+                    }
                 }
             }
 
@@ -216,7 +245,8 @@ fun PreviewExportPanel(
                         backgroundMode = backgroundMode,
                         avatarBitmap = avatarBitmap,
                         images = imageSlots,
-                        showSafeZoneGuide = showSafeZoneGuide
+                        showSafeZoneGuide = showSafeZoneGuide,
+                        gameplayCutMode = gameplayCutMode
                     )
                 }
             }
@@ -550,6 +580,25 @@ fun PreviewExportPanel(
                 }
 
                 ExportState.Idle -> Unit
+            }
+        }
+
+        if (!isSplitScreen && onBackToVoices != null) {
+            OutlinedButton(
+                onClick = onBackToVoices,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("step4_back_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Back to ElevenLabs Voices")
             }
         }
 

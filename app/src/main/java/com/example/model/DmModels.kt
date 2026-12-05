@@ -27,7 +27,18 @@ enum class BackgroundMode(
         title = "Transparent",
         subtitle = "Alpha RGBA export",
         hexLabel = "ALPHA"
+    ),
+    GAMEPLAY_CUTS(
+        title = "Gameplay Cuts",
+        subtitle = "Auto-cut parkour backdrop",
+        hexLabel = "CUTS"
     )
+}
+
+enum class GameplayCutMode(val label: String) {
+    SPEAKER_TURN("Cut on speaker turn"),
+    EVERY_TWO_LINES("Cut every 2 lines"),
+    EVERY_LINE("Cut on every line")
 }
 
 data class ChatMessage(
@@ -50,11 +61,26 @@ data class ParseResult(
     val referencedImages: Set<String>
 )
 
+data class LineAlignment(
+    val messageId: Int,
+    val pcm: ShortArray?,
+    val sourceStartSec: Float,
+    val sourceEndSec: Float,
+    val matchedText: String,
+    val confidence: String,
+    val nudgeMs: Long = 0L
+) {
+    val clipDurationSec: Float
+        get() = (sourceEndSec - sourceStartSec).coerceAtLeast(0.15f)
+}
+
 data class TimelineEvent(
     val messageIndex: Int,
     val message: ChatMessage,
     val typingStartMs: Long?,
-    val appearMs: Long
+    val appearMs: Long,
+    val endMs: Long,
+    val alignment: LineAlignment? = null
 )
 
 data class TimelinePlan(

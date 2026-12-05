@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -40,15 +42,19 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -75,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.BackgroundMode
+import com.example.model.GameplayCutMode
 import com.example.model.ParseResult
 import com.example.model.Sender
 import com.example.ui.theme.ChromaGreenBg
@@ -97,6 +104,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorPanel(
+    activeStep: Int,
     scriptText: String,
     parseResult: ParseResult,
     avatarBitmap: Bitmap?,
@@ -105,6 +113,7 @@ fun EditorPanel(
     typingIndicatorEnabled: Boolean,
     popSoundEnabled: Boolean,
     backgroundMode: BackgroundMode,
+    gameplayCutMode: GameplayCutMode,
     onScriptChange: (String) -> Unit,
     onLoadSample: () -> Unit,
     onClearScript: () -> Unit,
@@ -119,6 +128,8 @@ fun EditorPanel(
     onPopSoundToggle: (Boolean) -> Unit,
     onTestPopSound: () -> Unit,
     onBackgroundModeChange: (BackgroundMode) -> Unit,
+    onGameplayCutModeChange: (GameplayCutMode) -> Unit,
+    onNavigateStep: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -129,6 +140,7 @@ fun EditorPanel(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (activeStep == 1) {
         // 1. Script Input Card
         StudioSectionCard(
             title = stringResource(R.string.label_script_input),
@@ -429,6 +441,24 @@ fun EditorPanel(
             }
         }
 
+            Button(
+                onClick = { onNavigateStep(2) },
+                colors = ButtonDefaults.buttonColors(containerColor = IgBlue, contentColor = Color.White),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("step1_next_btn")
+            ) {
+                Text("Next: Style & Gameplay Cuts", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
         // 3. Timing & Style Controls Card
         StudioSectionCard(
             title = stringResource(R.string.label_timing_controls)
@@ -612,9 +642,11 @@ fun EditorPanel(
             )
             Spacer(Modifier.height(8.dp))
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                maxItemsInEachRow = 2
             ) {
                 BackgroundMode.entries.forEach { mode ->
                     val selected = mode == backgroundMode
@@ -622,10 +654,80 @@ fun EditorPanel(
                         mode = mode,
                         selected = selected,
                         onClick = { onBackgroundModeChange(mode) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f, fill = true)
                     )
                 }
             }
+
+            AnimatedVisibility(visible = backgroundMode == BackgroundMode.GAMEPLAY_CUTS) {
+                Column(modifier = Modifier.padding(top = 12.dp)) {
+                    Text(
+                        text = "Gameplay Cut Cadence",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ElectricCyan
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GameplayCutMode.entries.forEach { cutMode ->
+                            FilterChip(
+                                selected = cutMode == gameplayCutMode,
+                                onClick = { onGameplayCutModeChange(cutMode) },
+                                label = { Text(cutMode.label, style = MaterialTheme.typography.labelMedium) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = IgBlue.copy(alpha = 0.24f),
+                                    selectedLabelColor = ElectricCyan
+                                ),
+                                modifier = Modifier.testTag("cut_mode_${cutMode.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onNavigateStep(1) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(0.42f)
+                    .heightIn(min = 50.dp)
+                    .testTag("step2_back_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Script")
+            }
+
+            Button(
+                onClick = { onNavigateStep(3) },
+                colors = ButtonDefaults.buttonColors(containerColor = IgBlue, contentColor = Color.White),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(0.58f)
+                    .heightIn(min = 50.dp)
+                    .testTag("step2_next_btn")
+            ) {
+                Text("Next: Voices", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -872,6 +974,19 @@ private fun BackgroundModeOption(
                                 .background(
                                     Brush.linearGradient(
                                         listOf(Color(0xFF94A3B8), Color(0xFF334155))
+                                    )
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                        )
+                    }
+                    BackgroundMode.GAMEPLAY_CUTS -> {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF38BDF8), Color(0xFF8B5CF6))
                                     )
                                 )
                                 .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)

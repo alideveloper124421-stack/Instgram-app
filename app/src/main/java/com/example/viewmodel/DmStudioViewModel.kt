@@ -13,9 +13,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.audio.PopSoundSynthesizer
+import com.example.audio.VoiceAudioProcessor
 import com.example.export.DmVideoExporter
 import com.example.model.BackgroundMode
 import com.example.model.ExportState
+import com.example.model.GameplayCutMode
+import com.example.model.LineAlignment
 import com.example.model.ParseResult
 import com.example.model.Sender
 import com.example.model.TimelinePlan
@@ -34,12 +37,24 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
+import kotlin.math.min
+
+data class CharacterVoiceState(
+    val clipCount: Int = 0,
+    val totalDurationSec: Float = 0f,
+    val transcriptText: String = "",
+    val pcms: List<ShortArray> = emptyList()
+)
 
 class DmStudioViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext: Context = application.applicationContext
     private val popSynthesizer = PopSoundSynthesizer()
+    private val voiceProcessor = VoiceAudioProcessor(appContext)
     private val videoExporter = DmVideoExporter(appContext)
+
+    private val _activeStep = MutableStateFlow(1)
+    val activeStep: StateFlow<Int> = _activeStep.asStateFlow()
 
     private val _scriptText = MutableStateFlow(ScriptParser.SAMPLE_SCRIPT)
     val scriptText: StateFlow<String> = _scriptText.asStateFlow()
@@ -56,6 +71,9 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     private val _backgroundMode = MutableStateFlow(BackgroundMode.PURE_BLACK)
     val backgroundMode: StateFlow<BackgroundMode> = _backgroundMode.asStateFlow()
 
+    private val _gameplayCutMode = MutableStateFlow(GameplayCutMode.SPEAKER_TURN)
+    val gameplayCutMode: StateFlow<GameplayCutMode> = _gameplayCutMode.asStateFlow()
+
     private val _showSafeZoneGuide = MutableStateFlow(true)
     val showSafeZoneGuide: StateFlow<Boolean> = _showSafeZoneGuide.asStateFlow()
 
@@ -64,6 +82,22 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
 
     private val _imageSlots = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val imageSlots: StateFlow<Map<String, Bitmap>> = _imageSlots.asStateFlow()
+
+    // Step 3 Voice & Alignment State
+    private val _silenceGapMs = MutableStateFlow(240)
+    val silenceGapMs: StateFlow<Int> = _silenceGapMs.asStateFlow()
+
+    private val _p1Voice = MutableStateFlow(CharacterVoiceState())
+    val p1Voice: StateFlow<CharacterVoiceState> = _p1Voice.asStateFlow()
+
+    private val _p2Voice = MutableStateFlow(CharacterVoiceState())
+    val p2Voice: StateFlow<CharacterVoiceState> = _p2Voice.asStateFlow()
+
+    private val _lineAlignments = MutableStateFlow<Map<Int, LineAlignment>>(emptyMap())
+    val lineAlignments: StateFlow<Map<Int, LineAlignment>> = _lineAlignments.asStateFlow()
+
+    private val _voiceStatusMessage = MutableStateFlow("Upload ElevenLabs audio or generate demo voices to align timing.")
+    val voiceStatusMessage: StateFlow<String> = _voiceStatusMessage.asStateFlow()
 
     private val _currentTimeMs = MutableStateFlow(0L)
     val currentTimeMs: StateFlow<Long> = _currentTimeMs.asStateFlow()
@@ -81,20 +115,20 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     val timelinePlan: StateFlow<TimelinePlan> = combine(
         parseResult,
         _messageDelaySec,
-        _typingIndicatorEnabled
-    ) { parsed, delaySec, typingEnabled ->
-        ScriptParser.buildTimeline(parsed.messages, delaySec, typingEnabled)
+        _typingIndicatorEnabled,
+        _lineAlignments
+    ) { parsed, delaySec, typingEnabled, alignments ->
+        ScriptParser.buildTimeline(parsed.messages, delaySec, typingEnabled, alignments)
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
-        ScriptParser.buildTimeline(parseResult.value.messages, 1.2f, true)
+        ScriptParser.buildTimeline(parseResult.value.messages, 1.2f, true, emptyMap())
     )
 
     private var playbackJob: Job? = null
 
     init {
         loadBundledSampleMedia()
-        // Show initial populated frame halfway through or start playing cleanly
         _currentTimeMs.value = timelinePlan.value.totalDurationMs
     }
 
@@ -102,28 +136,28 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val avatar = decodeSampledResource(R.drawable.img_sample_avatar_1796476432539, 512)
             val meme = decodeSampledResource(R.drawable.img_sample_meme_1796476433412, 960)
-            if (avatar != null) {
-                _avatarBitmap.value = avatar
-            }
+            if (avatar != null) _avatarBitmap.value = avatar
             if (meme != null) {
-                _imageSlots.value = _imageSlots.value.toMutableMap().apply {
-                    put("img1", meme)
-                }
+                _imageSlots.value = _imageSlots.value.toMutableMap().apply { put("img1", meme) }
             }
         }
     }
 
+    fun setActiveStep(step: Int) {
+        _activeStep.value = step.coerceIn(1, 4)
+    }
+
     fun updateScriptText(newText: String) {
         _scriptText.value = newText
+        autoAlignVoices(preserveNudges = true)
         val maxDur = timelinePlan.value.totalDurationMs
-        if (_currentTimeMs.value > maxDur) {
-            _currentTimeMs.value = maxDur
-        }
+        if (_currentTimeMs.value > maxDur) _currentTimeMs.value = maxDur
     }
 
     fun clearScript() {
         pause()
         _scriptText.value = ""
+        _lineAlignments.value = emptyMap()
         _currentTimeMs.value = 0L
     }
 
@@ -135,11 +169,10 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             val meme = decodeSampledResource(R.drawable.img_sample_meme_1796476433412, 960)
             if (avatar != null) _avatarBitmap.value = avatar
             if (meme != null) {
-                _imageSlots.value = _imageSlots.value.toMutableMap().apply {
-                    put("img1", meme)
-                }
+                _imageSlots.value = _imageSlots.value.toMutableMap().apply { put("img1", meme) }
             }
             withContext(Dispatchers.Main) {
+                autoAlignVoices(preserveNudges = false)
                 restartAndPlay()
             }
         }
@@ -160,18 +193,18 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             }
         }
         val current = _scriptText.value.trimEnd()
-        _scriptText.value = if (current.isEmpty()) line else "$current\n$line"
+        updateScriptText(if (current.isEmpty()) line else "$current\n$line")
     }
 
     fun appendImageTagLine(imageKey: String) {
         val count = parseResult.value.messages.size + 1
         val line = "Dilog/person1/line$count/[$imageKey]/(Look at this)"
         val current = _scriptText.value.trimEnd()
-        _scriptText.value = if (current.isEmpty()) line else "$current\n$line"
+        updateScriptText(if (current.isEmpty()) line else "$current\n$line")
     }
 
     fun setMessageDelay(seconds: Float) {
-        _messageDelaySec.value = seconds.coerceIn(0.4f, 3.5f)
+        _messageDelaySec.value = seconds.coerceIn(0.2f, 3.5f)
     }
 
     fun setTypingIndicatorEnabled(enabled: Boolean) {
@@ -190,16 +223,17 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
         _backgroundMode.value = mode
     }
 
+    fun setGameplayCutMode(mode: GameplayCutMode) {
+        _gameplayCutMode.value = mode
+    }
+
     fun setShowSafeZoneGuide(show: Boolean) {
         _showSafeZoneGuide.value = show
     }
 
     fun setAvatarFromUri(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            val bmp = decodeSampledUri(uri, 512)
-            if (bmp != null) {
-                _avatarBitmap.value = bmp
-            }
+            decodeSampledUri(uri, 512)?.let { _avatarBitmap.value = it }
         }
     }
 
@@ -209,20 +243,227 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
 
     fun setImageSlotFromUri(slotKey: String, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
-            val bmp = decodeSampledUri(uri, 1080)
-            if (bmp != null) {
-                _imageSlots.value = _imageSlots.value.toMutableMap().apply {
-                    put(slotKey, bmp)
-                }
+            decodeSampledUri(uri, 1080)?.let { bmp ->
+                _imageSlots.value = _imageSlots.value.toMutableMap().apply { put(slotKey, bmp) }
             }
         }
     }
 
     fun removeImageSlot(slotKey: String) {
-        _imageSlots.value = _imageSlots.value.toMutableMap().apply {
-            remove(slotKey)
+        _imageSlots.value = _imageSlots.value.toMutableMap().apply { remove(slotKey) }
+    }
+
+    // ============================================================
+    // STEP 3: ELEVENLABS VOICE UPLOAD, EXTRACTION & ALIGNMENT
+    // ============================================================
+
+    fun setSilenceGapMs(ms: Int) {
+        _silenceGapMs.value = ms.coerceIn(120, 700)
+    }
+
+    fun updateTranscript(sender: Sender, text: String) {
+        if (sender == Sender.PERSON1) {
+            _p1Voice.value = _p1Voice.value.copy(transcriptText = text)
+        } else {
+            _p2Voice.value = _p2Voice.value.copy(transcriptText = text)
         }
     }
+
+    fun uploadCharacterVoices(sender: Sender, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _voiceStatusMessage.value = "Decoding ElevenLabs audio..."
+        viewModelScope.launch(Dispatchers.IO) {
+            val decodedList = uris.mapNotNull { voiceProcessor.decodeUriToMono44kPcm(it) }
+            if (decodedList.isEmpty()) {
+                _voiceStatusMessage.value = "Could not decode selected audio file(s)."
+                return@launch
+            }
+            val totalSec = decodedList.sumOf { it.size }.toFloat() / VoiceAudioProcessor.TARGET_SAMPLE_RATE
+            val defaultTranscript = parseResult.value.messages
+                .filter { it.sender == sender && !it.text.isNullOrBlank() }
+                .joinToString("\n") { it.text.orEmpty() }
+
+            val targetFlow = if (sender == Sender.PERSON1) _p1Voice else _p2Voice
+            val existingTranscript = targetFlow.value.transcriptText.ifBlank { defaultTranscript }
+            targetFlow.value = CharacterVoiceState(
+                clipCount = decodedList.size,
+                totalDurationSec = totalSec,
+                transcriptText = existingTranscript,
+                pcms = decodedList
+            )
+
+            withContext(Dispatchers.Main) {
+                autoAlignVoices(preserveNudges = false)
+            }
+        }
+    }
+
+    fun clearCharacterVoices(sender: Sender) {
+        voiceProcessor.stopPlayback()
+        if (sender == Sender.PERSON1) _p1Voice.value = CharacterVoiceState()
+        else _p2Voice.value = CharacterVoiceState()
+        autoAlignVoices(preserveNudges = true)
+    }
+
+    fun generateDemoVoices() {
+        _voiceStatusMessage.value = "Generating demo character voices..."
+        viewModelScope.launch(Dispatchers.Default) {
+            val msgs = parseResult.value.messages
+            val p1Pcm = voiceProcessor.generateDemoVoicePcm(Sender.PERSON1, msgs)
+            val p2Pcm = voiceProcessor.generateDemoVoicePcm(Sender.PERSON2, msgs)
+
+            if (p1Pcm.isNotEmpty()) {
+                val p1Text = msgs.filter { it.sender == Sender.PERSON1 && !it.text.isNullOrBlank() }
+                    .joinToString("\n") { it.text.orEmpty() }
+                _p1Voice.value = CharacterVoiceState(
+                    clipCount = 1,
+                    totalDurationSec = p1Pcm.size.toFloat() / VoiceAudioProcessor.TARGET_SAMPLE_RATE,
+                    transcriptText = p1Text,
+                    pcms = listOf(p1Pcm)
+                )
+            }
+            if (p2Pcm.isNotEmpty()) {
+                val p2Text = msgs.filter { it.sender == Sender.PERSON2 && !it.text.isNullOrBlank() }
+                    .joinToString("\n") { it.text.orEmpty() }
+                _p2Voice.value = CharacterVoiceState(
+                    clipCount = 1,
+                    totalDurationSec = p2Pcm.size.toFloat() / VoiceAudioProcessor.TARGET_SAMPLE_RATE,
+                    transcriptText = p2Text,
+                    pcms = listOf(p2Pcm)
+                )
+            }
+
+            withContext(Dispatchers.Main) {
+                autoAlignVoices(preserveNudges = false)
+            }
+        }
+    }
+
+    fun autoAlignVoices(preserveNudges: Boolean = false) {
+        val messages = parseResult.value.messages
+        val currentAligns = _lineAlignments.value
+        val nextAligns = linkedMapOf<Int, LineAlignment>()
+
+        listOf(Sender.PERSON1 to _p1Voice.value, Sender.PERSON2 to _p2Voice.value).forEach { (sender, vState) ->
+            val charLines = messages.filter { it.sender == sender && (!it.text.isNullOrBlank() || it.imageKey != null) }
+            val speakable = messages.filter { it.sender == sender && !it.text.isNullOrBlank() }
+            val targetLines = speakable.ifEmpty { charLines }
+            if (vState.pcms.isEmpty() || targetLines.isEmpty()) return@forEach
+
+            val transcriptLines = vState.transcriptText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+            if (vState.pcms.size > 1) {
+                targetLines.forEachIndexed { idx, msg ->
+                    val pcm = vState.pcms.getOrNull(idx) ?: return@forEachIndexed
+                    val durSec = pcm.size.toFloat() / VoiceAudioProcessor.TARGET_SAMPLE_RATE
+                    val matched = transcriptLines.getOrNull(idx) ?: msg.text ?: "Clip ${idx + 1}"
+                    val prevNudge = if (preserveNudges) currentAligns[msg.id]?.nudgeMs ?: 0L else 0L
+                    nextAligns[msg.id] = LineAlignment(
+                        messageId = msg.id,
+                        pcm = pcm,
+                        sourceStartSec = 0f,
+                        sourceEndSec = durSec,
+                        matchedText = matched,
+                        confidence = if (transcriptLines.getOrNull(idx) != null) "Transcript Match" else "Clip Order",
+                        nudgeMs = prevNudge
+                    )
+                }
+            } else {
+                val combinedPcm = vState.pcms.first()
+                val segments = voiceProcessor.extractSpeechSegments(
+                    pcm = combinedPcm,
+                    targetCount = targetLines.size,
+                    minSilenceMs = _silenceGapMs.value
+                )
+                targetLines.forEachIndexed { idx, msg ->
+                    val seg = segments.getOrNull(idx) ?: return@forEachIndexed
+                    var matchedText = msg.text ?: "[${msg.imageKey}]"
+                    var confidence = "Energy VAD"
+
+                    if (transcriptLines.isNotEmpty()) {
+                        var bestIdx = min(idx, transcriptLines.lastIndex)
+                        var bestScore = voiceProcessor.textSimilarity(msg.text, transcriptLines[bestIdx])
+                        transcriptLines.forEachIndexed { ci, cand ->
+                            val sc = voiceProcessor.textSimilarity(msg.text, cand)
+                            if (sc > bestScore + 0.15f) {
+                                bestScore = sc
+                                bestIdx = ci
+                            }
+                        }
+                        matchedText = transcriptLines[bestIdx]
+                        confidence = if (bestScore >= 0.4f) {
+                            "Matched ${(bestScore * 100).toInt()}%"
+                        } else {
+                            "Order + VAD"
+                        }
+                    }
+
+                    val prevNudge = if (preserveNudges) currentAligns[msg.id]?.nudgeMs ?: 0L else 0L
+                    nextAligns[msg.id] = LineAlignment(
+                        messageId = msg.id,
+                        pcm = combinedPcm,
+                        sourceStartSec = seg.startSec,
+                        sourceEndSec = seg.endSec,
+                        matchedText = matchedText,
+                        confidence = confidence,
+                        nudgeMs = prevNudge
+                    )
+                }
+            }
+        }
+
+        _lineAlignments.value = nextAligns
+        _voiceStatusMessage.value = if (nextAligns.isEmpty()) {
+            "Upload ElevenLabs audio or tap Demo Voices to sync timing."
+        } else {
+            "Aligned ${nextAligns.size} of ${messages.size} lines to character voices."
+        }
+    }
+
+    fun playLineClip(messageId: Int) {
+        pause()
+        val align = _lineAlignments.value[messageId] ?: return
+        val pcm = align.pcm ?: return
+        voiceProcessor.playClip(pcm, align.sourceStartSec, align.sourceEndSec)
+    }
+
+    fun nudgeLine(messageId: Int, deltaMs: Long) {
+        val current = _lineAlignments.value.toMutableMap()
+        val existing = current[messageId]
+        if (existing != null) {
+            current[messageId] = existing.copy(nudgeMs = existing.nudgeMs + deltaMs)
+        } else {
+            val msg = parseResult.value.messages.firstOrNull { it.id == messageId }
+            current[messageId] = LineAlignment(
+                messageId = messageId,
+                pcm = null,
+                sourceStartSec = 0f,
+                sourceEndSec = _messageDelaySec.value,
+                matchedText = msg?.text ?: "[${msg?.imageKey ?: "media"}]",
+                confidence = "Manual",
+                nudgeMs = deltaMs
+            )
+        }
+        _lineAlignments.value = current
+    }
+
+    fun setLineClipDuration(messageId: Int, durationSec: Float) {
+        val current = _lineAlignments.value.toMutableMap()
+        val existing = current[messageId] ?: return
+        val maxDur = existing.pcm?.let { it.size.toFloat() / VoiceAudioProcessor.TARGET_SAMPLE_RATE }
+            ?: (existing.sourceStartSec + 10f)
+        val clampedEnd = (existing.sourceStartSec + durationSec).coerceIn(existing.sourceStartSec + 0.2f, maxDur)
+        current[messageId] = existing.copy(sourceEndSec = clampedEnd)
+        _lineAlignments.value = current
+    }
+
+    fun resetNudges() {
+        _lineAlignments.value = _lineAlignments.value.mapValues { (_, v) -> v.copy(nudgeMs = 0L) }
+    }
+
+    // ============================================================
+    // PLAYBACK & SYNCED EXPORT
+    // ============================================================
 
     fun togglePlayPause() {
         if (_isPlaying.value) {
@@ -247,6 +488,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
     fun pause() {
         playbackJob?.cancel()
         playbackJob = null
+        voiceProcessor.stopPlayback()
         _isPlaying.value = false
     }
 
@@ -263,10 +505,14 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             var lastTickNs = System.nanoTime()
             var lastCheckedTime = _currentTimeMs.value
 
-            // Check if any message appears right at 0ms
-            if (lastCheckedTime == 0L && _popSoundEnabled.value) {
+            if (lastCheckedTime == 0L) {
                 timelinePlan.value.events.forEach { ev ->
-                    if (ev.appearMs == 0L) popSynthesizer.playPop()
+                    if (ev.appearMs == 0L) {
+                        if (_popSoundEnabled.value) popSynthesizer.playPop()
+                        ev.alignment?.pcm?.let { pcm ->
+                            voiceProcessor.playClip(pcm, ev.alignment.sourceStartSec, ev.alignment.sourceEndSec)
+                        }
+                    }
                 }
             }
 
@@ -284,10 +530,11 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
 
                 val nextTime = (_currentTimeMs.value + deltaMs).coerceAtMost(total)
 
-                if (_popSoundEnabled.value) {
-                    timelinePlan.value.events.forEach { ev ->
-                        if (ev.appearMs > lastCheckedTime && ev.appearMs <= nextTime) {
-                            popSynthesizer.playPop()
+                timelinePlan.value.events.forEach { ev ->
+                    if (ev.appearMs > lastCheckedTime && ev.appearMs <= nextTime) {
+                        if (_popSoundEnabled.value) popSynthesizer.playPop()
+                        ev.alignment?.pcm?.let { pcm ->
+                            voiceProcessor.playClip(pcm, ev.alignment.sourceStartSec, ev.alignment.sourceEndSec)
                         }
                     }
                 }
@@ -313,7 +560,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        _exportState.value = ExportState.Exporting(0f, "Preparing 1080×1920 60fps pipeline...")
+        _exportState.value = ExportState.Exporting(0f, "Preparing synced 1080×1920 60fps render...")
 
         viewModelScope.launch {
             val result = videoExporter.exportVideo(
@@ -323,6 +570,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
                 avatarBitmap = _avatarBitmap.value,
                 images = _imageSlots.value,
                 popSoundSynthesizer = popSynthesizer,
+                gameplayCutMode = _gameplayCutMode.value,
                 onProgress = { progress, status ->
                     _exportState.value = ExportState.Exporting(progress, status)
                 }
@@ -353,7 +601,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             putExtra(Intent.EXTRA_STREAM, shareUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share DM Overlay Video"))
+        context.startActivity(Intent.createChooser(intent, "Share Synced DM Video"))
     }
 
     private fun decodeSampledResource(resId: Int, maxDim: Int): Bitmap? {
@@ -362,9 +610,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
             BitmapFactory.decodeResource(appContext.resources, resId, opts)
             val largest = max(opts.outWidth, opts.outHeight)
             var sampleSize = 1
-            while (largest / sampleSize > maxDim * 2) {
-                sampleSize *= 2
-            }
+            while (largest / sampleSize > maxDim * 2) sampleSize *= 2
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             val raw = BitmapFactory.decodeResource(appContext.resources, resId, decodeOpts) ?: return null
             scaleDownIfNeeded(raw, maxDim)
@@ -389,9 +635,7 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             } else {
-                appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                }
+                appContext.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
             } ?: return null
             scaleDownIfNeeded(raw, maxDim)
         } catch (_: Throwable) {
@@ -403,13 +647,17 @@ class DmStudioViewModel(application: Application) : AndroidViewModel(application
         val largest = max(bitmap.width, bitmap.height)
         if (largest <= maxDim) return bitmap
         val ratio = maxDim.toFloat() / largest.toFloat()
-        val w = (bitmap.width * ratio).toInt().coerceAtLeast(1)
-        val h = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, w, h, true)
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * ratio).toInt().coerceAtLeast(1),
+            (bitmap.height * ratio).toInt().coerceAtLeast(1),
+            true
+        )
     }
 
     override fun onCleared() {
         playbackJob?.cancel()
+        voiceProcessor.stopPlayback()
         super.onCleared()
     }
 }

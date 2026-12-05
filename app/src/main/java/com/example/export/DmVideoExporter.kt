@@ -24,6 +24,7 @@ import android.view.Surface
 import com.example.audio.PopSoundSynthesizer
 import com.example.model.BackgroundMode
 import com.example.model.ExportState
+import com.example.model.GameplayCutMode
 import com.example.model.TimelinePlan
 import com.example.renderer.DmCanvasRenderer
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,7 @@ class DmVideoExporter(private val context: Context) {
         avatarBitmap: Bitmap?,
         images: Map<String, Bitmap>,
         popSoundSynthesizer: PopSoundSynthesizer,
+        gameplayCutMode: GameplayCutMode = GameplayCutMode.SPEAKER_TURN,
         onProgress: (Float, String) -> Unit
     ): ExportState = withContext(Dispatchers.Default) {
         if (plan.events.isEmpty() || plan.totalDurationMs <= 0L) {
@@ -80,7 +82,7 @@ class DmVideoExporter(private val context: Context) {
                     shareFile = outZip,
                     mimeType = "application/zip",
                     formatLabel = "RGBA Alpha Frames (.zip)",
-                    message = "Exported 60fps RGBA transparent frames + pop SFX audio."
+                    message = "Exported 60fps RGBA transparent frames + synced audio."
                 )
             } else {
                 val outMp4 = File(exportDir, "dm_overlay_$timestamp.mp4")
@@ -92,6 +94,7 @@ class DmVideoExporter(private val context: Context) {
                     avatarBitmap = avatarBitmap,
                     images = images,
                     popSoundSynthesizer = popSoundSynthesizer,
+                    gameplayCutMode = gameplayCutMode,
                     onProgress = onProgress
                 )
                 val savedUri = saveVideoToGallery(
@@ -103,7 +106,7 @@ class DmVideoExporter(private val context: Context) {
                     shareFile = outMp4,
                     mimeType = "video/mp4",
                     formatLabel = "1080×1920 60fps MP4",
-                    message = "Saved 60fps MP4 to Movies/DM Studio."
+                    message = "Saved synced 60fps MP4 to Movies/DM Studio."
                 )
             }
         } catch (t: Throwable) {
@@ -119,6 +122,7 @@ class DmVideoExporter(private val context: Context) {
         avatarBitmap: Bitmap?,
         images: Map<String, Bitmap>,
         popSoundSynthesizer: PopSoundSynthesizer,
+        gameplayCutMode: GameplayCutMode,
         onProgress: (Float, String) -> Unit
     ) {
         val fps = 60
@@ -143,6 +147,7 @@ class DmVideoExporter(private val context: Context) {
                     avatarBitmap = avatarBitmap,
                     images = images,
                     popSoundSynthesizer = popSoundSynthesizer,
+                    gameplayCutMode = gameplayCutMode,
                     renderer = renderer,
                     onProgress = onProgress
                 )
@@ -167,6 +172,7 @@ class DmVideoExporter(private val context: Context) {
         avatarBitmap: Bitmap?,
         images: Map<String, Bitmap>,
         popSoundSynthesizer: PopSoundSynthesizer,
+        gameplayCutMode: GameplayCutMode,
         renderer: DmCanvasRenderer,
         onProgress: (Float, String) -> Unit
     ) {
@@ -221,7 +227,8 @@ class DmVideoExporter(private val context: Context) {
                     backgroundMode = backgroundMode,
                     avatarBitmap = avatarBitmap,
                     images = images,
-                    showSafeZoneGuide = false
+                    showSafeZoneGuide = false,
+                    gameplayCutMode = gameplayCutMode
                 )
 
                 val ptsNs = frameIdx * frameDurationNs
@@ -479,20 +486,46 @@ class DmVideoExporter(private val context: Context) {
     ): ShortArray {
         val sampleRate = PopSoundSynthesizer.SAMPLE_RATE
         val totalSamples = max(1, ((totalDurationMs * sampleRate) / 1000L).toInt())
-        val mixed = ShortArray(totalSamples)
-        if (!popSoundEnabled) return mixed
+        val accum = IntArray(totalSamples)
+        val hasVoices = plan.events.any { it.alignment?.pcm != null }
+        val popWeight = if (hasVoices) 0.55f else 1.0f
 
         plan.events.forEach { event ->
             val startSample = ((event.appearMs * sampleRate) / 1000L).toInt()
-            for (i in popSamples.indices) {
-                val targetIdx = startSample + i
-                if (targetIdx in mixed.indices) {
-                    val sum = mixed[targetIdx].toInt() + popSamples[i].toInt()
-                    mixed[targetIdx] = sum.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+
+            if (popSoundEnabled) {
+                for (i in popSamples.indices) {
+                    val targetIdx = startSample + i
+                    if (targetIdx in accum.indices) {
+                        accum[targetIdx] += (popSamples[i] * popWeight).toInt()
+                    }
+                }
+            }
+
+            val align = event.alignment
+            val voicePcm = align?.pcm
+            if (voicePcm != null && voicePcm.isNotEmpty()) {
+                val srcStart = (align.sourceStartSec * sampleRate).toInt().coerceIn(0, voicePcm.size)
+                val srcEnd = (align.sourceEndSec * sampleRate).toInt().coerceIn(srcStart, voicePcm.size)
+                val sliceLen = srcEnd - srcStart
+                val fadeSamples = minOf(660, sliceLen / 6) // ~15ms edge fade
+                for (i in 0 until sliceLen) {
+                    val targetIdx = startSample + i
+                    if (targetIdx in accum.indices) {
+                        var env = 1.0f
+                        if (fadeSamples > 0) {
+                            if (i < fadeSamples) env = i.toFloat() / fadeSamples
+                            else if (i > sliceLen - fadeSamples) env = (sliceLen - i).toFloat() / fadeSamples
+                        }
+                        accum[targetIdx] += (voicePcm[srcStart + i] * env).toInt()
+                    }
                 }
             }
         }
-        return mixed
+
+        return ShortArray(totalSamples) { idx ->
+            accum[idx].coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
     }
 
     private fun exportAlphaPngSequenceZip(
