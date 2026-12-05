@@ -1522,63 +1522,111 @@
         }
       }
 
+      function extractCleanBase64(dataUrl) {
+        const marker = ";base64,";
+        const markerIdx = dataUrl.indexOf(marker);
+        const raw = markerIdx >= 0
+          ? dataUrl.substring(markerIdx + marker.length)
+          : dataUrl.substring(dataUrl.lastIndexOf(",") + 1);
+        return raw.replace(/\s/g, "");
+      }
+
+      function blobToCleanBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            if (typeof reader.result !== "string") {
+              reject(new Error("Failed to read video data."));
+              return;
+            }
+            resolve(extractCleanBase64(reader.result));
+          };
+          reader.onerror = () => reject(reader.error || new Error("FileReader failed."));
+          reader.readAsDataURL(blob);
+        });
+      }
+
       async function deliverExportedBlob(blob, fileName) {
-        // 1. Native Android Capacitor WebView bridge (AndroidBlobBridge or Capacitor Filesystem/Share)
-        if (window.AndroidBlobBridge && typeof window.AndroidBlobBridge.saveBase64File === "function") {
-          const dataUrl = await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result);
-            reader.readAsDataURL(blob);
-          });
-          const savedPath = window.AndroidBlobBridge.saveBase64File(dataUrl, fileName, blob.type);
+        const isNative = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
+        const Filesystem = window.Capacitor?.Plugins?.Filesystem;
+        const Share = window.Capacitor?.Plugins?.Share;
+
+        if (isNative && Filesystem) {
+          const base64Data = await blobToCleanBase64(blob);
+          let writeResult = null;
+          let savedLocation = "Documents";
+
+          try {
+            writeResult = await Filesystem.writeFile({
+              path: fileName,
+              data: base64Data,
+              directory: "DOCUMENTS"
+            });
+          } catch (_) {
+            savedLocation = "Cache";
+            writeResult = await Filesystem.writeFile({
+              path: fileName,
+              data: base64Data,
+              directory: "CACHE"
+            });
+          }
+
+          exportStatusBox.className = "export-status visible success";
+          exportStatusText.textContent = `Saved ${fileName} to ${savedLocation} (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
+
+          if (Share && writeResult?.uri) {
+            const triggerShare = async () => {
+              await Share.share({
+                title: "Save ChatVid Video",
+                text: "ChatVid Studio 9:16 DM Overlay",
+                url: writeResult.uri,
+                dialogTitle: "Save or Share ChatVid Video"
+              });
+            };
+
+            const shareBtn = document.createElement("button");
+            shareBtn.type = "button";
+            shareBtn.className = "btn-tonal";
+            shareBtn.textContent = "Save / Share";
+            shareBtn.onclick = triggerShare;
+            exportActionBtns.appendChild(shareBtn);
+
+            try {
+              await triggerShare();
+            } catch (_) {
+              // User cancelled share sheet; file remains saved in Documents
+            }
+          }
+          return;
+        }
+
+        if (isNative && window.AndroidBlobBridge && typeof window.AndroidBlobBridge.saveBase64File === "function") {
+          const base64Data = await blobToCleanBase64(blob);
+          const savedPath = window.AndroidBlobBridge.saveBase64File(base64Data, fileName, blob.type || "video/webm");
           exportStatusBox.className = "export-status visible success";
           exportStatusText.textContent = savedPath
             ? `Saved ${fileName} to Downloads/ChatVid Studio!`
             : `Exported ${fileName}`;
-        } else {
-          // 2. Standard browser download
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-
-          exportStatusBox.className = "export-status visible success";
-          exportStatusText.textContent = `Ready: ${fileName} (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
-          const dlLink = document.createElement("a");
-          dlLink.href = url;
-          dlLink.download = fileName;
-          dlLink.className = "btn btn-tonal";
-          dlLink.textContent = "Download Again";
-          exportActionBtns.appendChild(dlLink);
+          return;
         }
 
-        // Optional Capacitor Share sheet if available
-        if (window.Capacitor?.Plugins?.Filesystem && window.Capacitor?.Plugins?.Share) {
-          const shareBtn = document.createElement("button");
-          shareBtn.type = "button";
-          shareBtn.className = "btn-tonal";
-          shareBtn.textContent = "Share";
-          shareBtn.onclick = async () => {
-            const base64 = await new Promise((resolve) => {
-              const r = new FileReader();
-              r.onloadend = () => resolve(String(r.result).split(",")[1]);
-              r.readAsDataURL(blob);
-            });
-            const res = await window.Capacitor.Plugins.Filesystem.writeFile({
-              path: fileName,
-              data: base64,
-              directory: "CACHE"
-            });
-            await window.Capacitor.Plugins.Share.share({
-              title: "ChatVid Studio Overlay",
-              url: res.uri
-            });
-          };
-          exportActionBtns.appendChild(shareBtn);
-        }
+        // Web browser fallback (<a download>)
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+
+        exportStatusBox.className = "export-status visible success";
+        exportStatusText.textContent = `Ready: ${fileName} (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
+        const dlLink = document.createElement("a");
+        dlLink.href = url;
+        dlLink.download = fileName;
+        dlLink.className = "btn btn-tonal";
+        dlLink.textContent = "Download Again";
+        exportActionBtns.appendChild(dlLink);
       }
 
       // Event Wiring

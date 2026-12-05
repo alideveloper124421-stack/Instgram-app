@@ -28,7 +28,7 @@ const requiredPermissions = [
   '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
   '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />',
   '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
-  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />'
+  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />'
 ];
 
 const missingPerms = requiredPermissions.filter((perm) => {
@@ -114,8 +114,11 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public String saveBase64File(String dataUrl, String fileName, String mimeType) {
             try {
-                int commaIdx = dataUrl.indexOf(',');
-                String base64 = commaIdx >= 0 ? dataUrl.substring(commaIdx + 1) : dataUrl;
+                int markerIdx = dataUrl.indexOf(";base64,");
+                String rawBase64 = markerIdx >= 0
+                    ? dataUrl.substring(markerIdx + 8)
+                    : dataUrl.substring(dataUrl.lastIndexOf(',') + 1);
+                String base64 = rawBase64.replaceAll("\\\\s+", "");
                 byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
